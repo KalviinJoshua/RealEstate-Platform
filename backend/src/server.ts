@@ -5,6 +5,7 @@ import helmet from "helmet";
 import { connectDB } from "./config/db.js";
 import { errorHandler, notFoundHandler } from "./middleware/errorMiddleware.js";
 import authRoutes from "./routes/authRoutes.js";
+import propertyRoutes from "./routes/propertyRoutes.js";
 
 dotenv.config();
 
@@ -30,6 +31,7 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.use("/api/auth", authRoutes);
+app.use("/api/properties", propertyRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
