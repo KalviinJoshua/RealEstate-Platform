@@ -1,15 +1,23 @@
 import type { RequestHandler } from "express";
 import { AppError } from "../middleware/errorMiddleware.js";
+import { extractValidatedImages } from "../middleware/uploadMiddleware.js";
 import {
+  type IPropertyImage,
   type IPropertyLocation,
   LISTING_TYPES,
   type ListingType,
+  MAX_PROPERTY_IMAGES,
   Property,
   PROPERTY_STATUSES,
   PROPERTY_TYPES,
   type PropertyStatus,
   type PropertyType,
 } from "../models/Property.js";
+import {
+  cleanupUploadedImages,
+  deletePropertyImageFromCloud,
+  uploadPropertyImageToCloud,
+} from "../services/imageKitService.js";
 import {
   isPlainObject,
   isValidObjectId,
@@ -731,6 +739,450 @@ export const deleteProperty: RequestHandler = async (req, res, next) => {
       success: true,
       message: "Property deactivated successfully",
       property: deactivatedProperty,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const assertCanUploadImagesToProperty = async (
+  propertyId: string,
+  userId: string,
+  userRole: string
+): Promise<{ existingCount: number }> => {
+  const property = await Property.findById(propertyId)
+    .select("owner status images")
+    .lean();
+
+  if (!property) {
+    throw new AppError("Property not found", 404);
+  }
+
+  if (userRole !== "admin" && property.owner.toString() !== userId) {
+    throw new AppError(
+      "You do not have permission to upload images for this property",
+      403
+    );
+  }
+
+  if (property.status === "inactive") {
+    throw new AppError("Cannot upload images to an inactive property", 400);
+  }
+
+  const existingCount = property.images.length;
+  if (existingCount >= MAX_PROPERTY_IMAGES) {
+    throw new AppError(
+      `Property already has the maximum of ${MAX_PROPERTY_IMAGES} images`,
+      409
+    );
+  }
+
+  return { existingCount };
+};
+
+/**
+ * Verifies authentication, property existence, ownership, status, and capacity before Multer buffers multipart data.
+ */
+export const verifyPropertyImageUploadAccess: RequestHandler = async (
+  req,
+  _res,
+  next
+) => {
+  try {
+    if (!req.user?.id) {
+      throw new AppError("Authentication required", 401);
+    }
+
+    const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      throw new AppError("Invalid property identifier", 400);
+    }
+
+    await assertCanUploadImagesToProperty(id, req.user.id, req.user.role);
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /api/properties/:id/images
+ * Uploads 1 to 4 validated images to ImageKit and atomically appends them to the property.
+ */
+export const uploadPropertyImages: RequestHandler = async (req, res, next) => {
+  try {
+    if (!req.user?.id) {
+      throw new AppError("Authentication required", 401);
+    }
+
+    const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      throw new AppError("Invalid property identifier", 400);
+    }
+
+    const validatedFiles = extractValidatedImages(req.files);
+    const { existingCount } = await assertCanUploadImagesToProperty(
+      id,
+      req.user.id,
+      req.user.role
+    );
+
+    const remainingSlots = MAX_PROPERTY_IMAGES - existingCount;
+    if (validatedFiles.length > remainingSlots) {
+      throw new AppError(
+        `Cannot upload ${validatedFiles.length} image(s); only ${remainingSlots} slot(s) remaining (max ${MAX_PROPERTY_IMAGES})`,
+        400
+      );
+    }
+
+    const uploadResults = await Promise.allSettled(
+      validatedFiles.map((file) =>
+        uploadPropertyImageToCloud({
+          buffer: file.buffer,
+          mimeType: file.mimeType,
+          propertyId: id,
+          originalName: file.originalName,
+        })
+      )
+    );
+
+    const uploadedImages: IPropertyImage[] = [];
+    let firstUploadError: unknown = null;
+
+    for (const result of uploadResults) {
+      if (result.status === "fulfilled") {
+        uploadedImages.push(result.value);
+      } else if (!firstUploadError) {
+        firstUploadError = result.reason;
+      }
+    }
+
+    if (firstUploadError) {
+      await cleanupUploadedImages(uploadedImages.map((img) => img.fileId));
+      throw firstUploadError;
+    }
+
+    const uploadedFileIds = uploadedImages.map((img) => img.fileId);
+    const maxAllowedExisting = MAX_PROPERTY_IMAGES - uploadedImages.length;
+
+    const atomicFilter: Record<string, unknown> = {
+      _id: id,
+      status: { $ne: "inactive" },
+      $expr: {
+        $lte: [{ $size: { $ifNull: ["$images", []] } }, maxAllowedExisting],
+      },
+    };
+
+    if (req.user.role !== "admin") {
+      atomicFilter.owner = req.user.id;
+    }
+
+    let updatedProperty;
+    try {
+      updatedProperty = await Property.findOneAndUpdate(
+        atomicFilter,
+        {
+          $push: {
+            images: {
+              $each: uploadedImages,
+            },
+          },
+        },
+        {
+          returnDocument: "after",
+          runValidators: true,
+        }
+      )
+        .populate("owner", "fullName")
+        .lean();
+    } catch (dbError) {
+      await cleanupUploadedImages(uploadedFileIds);
+      throw dbError;
+    }
+
+    if (!updatedProperty) {
+      await cleanupUploadedImages(uploadedFileIds);
+
+      const currentProperty = await Property.findById(id)
+        .select("owner status")
+        .lean();
+
+      if (!currentProperty) {
+        throw new AppError("Property not found", 404);
+      }
+
+      if (
+        req.user.role !== "admin" &&
+        currentProperty.owner.toString() !== req.user.id
+      ) {
+        throw new AppError(
+          "You do not have permission to upload images for this property",
+          403
+        );
+      }
+
+      if (currentProperty.status === "inactive") {
+        throw new AppError("Cannot upload images to an inactive property", 400);
+      }
+
+      throw new AppError(
+        `Upload rejected because the property would exceed the maximum of ${MAX_PROPERTY_IMAGES} images`,
+        409
+      );
+    }
+
+    res.status(201).json({
+      success: true,
+      message: "Property images uploaded successfully",
+      images: updatedProperty.images,
+      property: updatedProperty,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * DELETE /api/properties/:id/images/:fileId
+ * Atomically removes a verified image reference from MongoDB and deletes it from ImageKit.
+ */
+export const deletePropertyImageHandler: RequestHandler = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    if (!req.user?.id) {
+      throw new AppError("Authentication required", 401);
+    }
+
+    const { id, fileId: rawFileId } = req.params;
+    if (!isValidObjectId(id)) {
+      throw new AppError("Invalid property identifier", 400);
+    }
+
+    if (typeof rawFileId !== "string") {
+      throw new AppError("Invalid image file ID", 400);
+    }
+
+    const fileId = rawFileId.trim();
+    if (fileId.length === 0 || fileId.length > 200 || /[\\/\s]/.test(fileId)) {
+      throw new AppError("Invalid image file ID", 400);
+    }
+
+    const filter: Record<string, unknown> = {
+      _id: id,
+      "images.fileId": fileId,
+    };
+    if (req.user.role !== "admin") {
+      filter.owner = req.user.id;
+    }
+
+    // Remove the MongoDB reference first so concurrent deletes fail safely and no broken URL remains if cloud deletion fails.
+    const updatedProperty = await Property.findOneAndUpdate(
+      filter,
+      {
+        $pull: {
+          images: { fileId },
+        },
+      },
+      {
+        returnDocument: "after",
+      }
+    )
+      .populate("owner", "fullName")
+      .lean();
+
+    if (!updatedProperty) {
+      const existingProperty = await Property.findById(id)
+        .select("owner")
+        .lean();
+
+      if (!existingProperty) {
+        throw new AppError("Property not found", 404);
+      }
+
+      if (
+        req.user.role !== "admin" &&
+        existingProperty.owner.toString() !== req.user.id
+      ) {
+        throw new AppError(
+          "You do not have permission to delete images from this property",
+          403
+        );
+      }
+
+      throw new AppError("Image not found on this property", 404);
+    }
+
+    try {
+      await deletePropertyImageFromCloud(fileId, { ignoreNotFound: true });
+    } catch {
+      console.error(
+        `Orphaned ImageKit file cleanup required for fileId=${fileId}`
+      );
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Property image deleted successfully",
+      images: updatedProperty.images,
+      property: updatedProperty,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * PATCH /api/properties/:id/images/reorder
+ * Reorders a property's existing images (first image acts as cover) with optimistic concurrency control.
+ */
+export const reorderPropertyImages: RequestHandler = async (req, res, next) => {
+  try {
+    if (!req.user?.id) {
+      throw new AppError("Authentication required", 401);
+    }
+
+    const { id } = req.params;
+    if (!isValidObjectId(id)) {
+      throw new AppError("Invalid property identifier", 400);
+    }
+
+    if (!isPlainObject(req.body)) {
+      throw new AppError("Request body must be a JSON object", 400);
+    }
+
+    const bodyKeys = Object.keys(req.body);
+    if (bodyKeys.length !== 1 || bodyKeys[0] !== "fileIds") {
+      throw new AppError(
+        "Request body must contain only the 'fileIds' array",
+        400
+      );
+    }
+
+    const rawFileIds = req.body.fileIds;
+    if (!Array.isArray(rawFileIds) || rawFileIds.length === 0) {
+      throw new AppError("fileIds must be a non-empty array of strings", 400);
+    }
+
+    if (rawFileIds.length > MAX_PROPERTY_IMAGES) {
+      throw new AppError(
+        `fileIds cannot contain more than ${MAX_PROPERTY_IMAGES} items`,
+        400
+      );
+    }
+
+    const submittedIds: string[] = [];
+    const seenIds = new Set<string>();
+
+    for (const item of rawFileIds) {
+      if (typeof item !== "string") {
+        throw new AppError("Each item in fileIds must be a string", 400);
+      }
+
+      const trimmed = item.trim();
+      if (!trimmed) {
+        throw new AppError("fileIds cannot contain empty strings", 400);
+      }
+
+      if (seenIds.has(trimmed)) {
+        throw new AppError("fileIds cannot contain duplicate values", 400);
+      }
+
+      seenIds.add(trimmed);
+      submittedIds.push(trimmed);
+    }
+
+    const property = await Property.findById(id).select("owner images").lean();
+    if (!property) {
+      throw new AppError("Property not found", 404);
+    }
+
+    if (
+      req.user.role !== "admin" &&
+      property.owner.toString() !== req.user.id
+    ) {
+      throw new AppError(
+        "You do not have permission to reorder images for this property",
+        403
+      );
+    }
+
+    if (property.images.length === 0) {
+      throw new AppError("Property has no images to reorder", 400);
+    }
+
+    if (submittedIds.length !== property.images.length) {
+      throw new AppError(
+        "Submitted fileIds must match the property's current images exactly",
+        400
+      );
+    }
+
+    const imageByFileId = new Map<string, IPropertyImage>();
+    for (const image of property.images) {
+      imageByFileId.set(image.fileId, image);
+    }
+
+    const reorderedImages: IPropertyImage[] = [];
+    for (const fileId of submittedIds) {
+      const matchedImage = imageByFileId.get(fileId);
+      if (!matchedImage) {
+        throw new AppError(
+          `Image file ID '${fileId}' does not belong to this property`,
+          400
+        );
+      }
+      reorderedImages.push(matchedImage);
+    }
+
+    const expectedFileIds = property.images.map((image) => image.fileId);
+
+    // Optimistic concurrency guard: only commit if the image set and count have not changed concurrently.
+    const atomicFilter: Record<string, unknown> = {
+      _id: id,
+      $and: [
+        {
+          $expr: {
+            $eq: [
+              { $size: { $ifNull: ["$images", []] } },
+              expectedFileIds.length,
+            ],
+          },
+        },
+        {
+          "images.fileId": { $all: expectedFileIds },
+        },
+      ],
+    };
+
+    if (req.user.role !== "admin") {
+      atomicFilter.owner = req.user.id;
+    }
+
+    const updatedProperty = await Property.findOneAndUpdate(
+      atomicFilter,
+      { $set: { images: reorderedImages } },
+      {
+        returnDocument: "after",
+        runValidators: true,
+      }
+    )
+      .select("images")
+      .lean();
+
+    if (!updatedProperty) {
+      throw new AppError(
+        "Property images were modified concurrently. Please refresh and try again.",
+        409
+      );
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Property images reordered successfully",
+      images: updatedProperty.images,
     });
   } catch (error) {
     next(error);

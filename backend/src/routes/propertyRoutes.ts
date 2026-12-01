@@ -1,28 +1,57 @@
 import { Router } from "express";
-import rateLimit from "express-rate-limit";
+import rateLimit, { type RateLimitRequestHandler } from "express-rate-limit";
 import {
   createProperty,
   deleteProperty,
+  deletePropertyImageHandler,
   getMyProperties,
   getMyPropertyById,
   getProperties,
   getPropertyById,
+  reorderPropertyImages,
   updateProperty,
+  uploadPropertyImages,
+  verifyPropertyImageUploadAccess,
 } from "../controllers/propertyController.js";
 import { authenticate, authorize } from "../middleware/authMiddleware.js";
+import { uploadPropertyImagesMiddleware } from "../middleware/uploadMiddleware.js";
 
 const router = Router();
 
-const propertyWriteLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  limit: 30,
-  standardHeaders: "draft-8",
-  legacyHeaders: false,
-  message: {
-    success: false,
-    message: "Too many property modification requests. Please try again later.",
-  },
-});
+const createPropertyRateLimiter = (
+  windowMs: number,
+  limit: number,
+  message: string
+): RateLimitRequestHandler => {
+  return rateLimit({
+    windowMs,
+    limit,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: {
+      success: false,
+      message,
+    },
+  });
+};
+
+const propertyWriteLimiter = createPropertyRateLimiter(
+  15 * 60 * 1000, // 15 minutes
+  30,
+  "Too many property modification requests. Please try again later."
+);
+
+const imageUploadLimiter = createPropertyRateLimiter(
+  15 * 60 * 1000, // 15 minutes
+  15,
+  "Too many image upload requests. Please try again later."
+);
+
+const imageMutationLimiter = createPropertyRateLimiter(
+  15 * 60 * 1000, // 15 minutes
+  30,
+  "Too many image management requests. Please try again later."
+);
 
 // Static routes must be registered before dynamic /:id routes.
 router.get("/my-properties", authenticate, getMyProperties);
@@ -40,5 +69,27 @@ router.post(
 );
 router.patch("/:id", propertyWriteLimiter, authenticate, updateProperty);
 router.delete("/:id", propertyWriteLimiter, authenticate, deleteProperty);
+
+// Property image endpoints: enforce rate limit, JWT auth, and ownership before Multer buffers multipart uploads.
+router.post(
+  "/:id/images",
+  imageUploadLimiter,
+  authenticate,
+  verifyPropertyImageUploadAccess,
+  uploadPropertyImagesMiddleware,
+  uploadPropertyImages
+);
+router.patch(
+  "/:id/images/reorder",
+  imageMutationLimiter,
+  authenticate,
+  reorderPropertyImages
+);
+router.delete(
+  "/:id/images/:fileId",
+  imageMutationLimiter,
+  authenticate,
+  deletePropertyImageHandler
+);
 
 export default router;
