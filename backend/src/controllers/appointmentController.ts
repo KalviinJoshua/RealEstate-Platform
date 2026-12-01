@@ -9,6 +9,13 @@ import {
 import { Property } from "../models/Property.js";
 import { User } from "../models/User.js";
 import {
+  notifyAppointmentCancelled,
+  notifyAppointmentCompleted,
+  notifyAppointmentConfirmed,
+  notifyAppointmentRequested,
+  notifyAppointmentRescheduled,
+} from "../services/appointmentNotificationService.js";
+import {
   type PaginationParams,
   parsePaginationParams,
 } from "../utils/propertyQuery.js";
@@ -549,6 +556,15 @@ const executeAppointmentCancellation = async (
     );
   }
 
+  void notifyAppointmentCancelled({
+    appointmentId: updatedAppointment._id.toString(),
+    propertyId: extractId(updatedAppointment.property) ?? "",
+    visitorName: updatedAppointment.visitorName,
+    visitorEmail: updatedAppointment.visitorEmail,
+    appointmentDate: updatedAppointment.appointmentDate,
+    cancellationReason,
+  });
+
   return updatedAppointment;
 };
 
@@ -716,6 +732,15 @@ export const createAppointment: RequestHandler = async (req, res, next) => {
     }
 
     await createdAppointment.populate("property", SAFE_PROPERTY_PUBLIC_SELECT);
+
+    void notifyAppointmentRequested({
+      appointmentId: createdAppointment._id.toString(),
+      propertyId,
+      visitorName,
+      visitorEmail: resolvedVisitorEmail,
+      appointmentDate,
+      ...(message !== undefined ? { message } : {}),
+    });
 
     res.status(201).json({
       success: true,
@@ -1075,6 +1100,14 @@ export const updateAppointmentStatus: RequestHandler = async (
         );
       }
 
+      void notifyAppointmentConfirmed({
+        appointmentId: confirmedAppointment._id.toString(),
+        propertyId: extractId(confirmedAppointment.property) ?? "",
+        visitorName: confirmedAppointment.visitorName,
+        visitorEmail: confirmedAppointment.visitorEmail,
+        appointmentDate: confirmedAppointment.appointmentDate,
+      });
+
       res.status(200).json({
         success: true,
         message: "Appointment confirmed successfully",
@@ -1115,6 +1148,14 @@ export const updateAppointmentStatus: RequestHandler = async (
         409
       );
     }
+
+    void notifyAppointmentCompleted({
+      appointmentId: completedAppointment._id.toString(),
+      propertyId: extractId(completedAppointment.property) ?? "",
+      visitorName: completedAppointment.visitorName,
+      visitorEmail: completedAppointment.visitorEmail,
+      appointmentDate: completedAppointment.appointmentDate,
+    });
 
     res.status(200).json({
       success: true,
@@ -1296,6 +1337,15 @@ export const rescheduleAppointment: RequestHandler = async (req, res, next) => {
         409
       );
     }
+
+    void notifyAppointmentRescheduled({
+      appointmentId: rescheduledAppointment._id.toString(),
+      propertyId: extractId(rescheduledAppointment.property) ?? "",
+      visitorName: rescheduledAppointment.visitorName,
+      visitorEmail: rescheduledAppointment.visitorEmail,
+      previousAppointmentDate: appointment.appointmentDate,
+      appointmentDate: rescheduledAppointment.appointmentDate,
+    });
 
     res.status(200).json({
       success: true,

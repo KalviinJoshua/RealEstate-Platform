@@ -24,7 +24,9 @@ interface SmtpConfig {
   from: string;
 }
 
-const escapeHtml = (value: string): string => {
+const HEADER_INJECTION_REGEX = /[\r\n\0]/;
+
+export const escapeHtml = (value: string): string => {
   return value
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
@@ -92,6 +94,9 @@ const createSmtpTransporter = (config: SmtpConfig): Transporter => {
     host: config.host,
     port: config.port,
     secure: config.secure,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
     auth: {
       user: config.user,
       pass: config.pass,
@@ -119,6 +124,13 @@ export const getFrontendUrl = (): string => {
  * Validates SMTP configuration lazily so missing optional config never blocks app startup.
  */
 export const sendEmail = async (options: SendEmailOptions): Promise<void> => {
+  if (
+    HEADER_INJECTION_REGEX.test(options.to) ||
+    HEADER_INJECTION_REGEX.test(options.subject)
+  ) {
+    throw new Error("Invalid newline or null characters in email headers");
+  }
+
   const config = getValidatedSmtpConfig();
   const transporter = createSmtpTransporter(config);
 
