@@ -8,6 +8,7 @@ import {
   getMyPropertyById,
   getProperties,
   getPropertyById,
+  getPropertyFilters,
   reorderPropertyImages,
   updateProperty,
   uploadPropertyImages,
@@ -54,6 +55,7 @@ const imageMutationLimiter = createPropertyRateLimiter(
 );
 
 // Static routes must be registered before dynamic /:id routes.
+router.get("/filters", getPropertyFilters);
 router.get("/my-properties", authenticate, getMyProperties);
 router.get("/my-properties/:id", authenticate, getMyPropertyById);
 

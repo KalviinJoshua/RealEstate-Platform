@@ -1,4 +1,5 @@
 import type { RequestHandler } from "express";
+import type { SortOrder } from "mongoose";
 import { AppError } from "../middleware/errorMiddleware.js";
 import { extractValidatedImages } from "../middleware/uploadMiddleware.js";
 import {
@@ -19,14 +20,17 @@ import {
   uploadPropertyImageToCloud,
 } from "../services/imageKitService.js";
 import {
+  buildOwnerPropertyQuery,
+  buildPublicPropertyQuery,
+  MAX_FILTER_LOCATION_SUGGESTIONS,
+  type PaginationParams,
+  SORT_OPTION_METADATA,
+} from "../utils/propertyQuery.js";
+import {
   isPlainObject,
   isValidObjectId,
   POSTAL_CODE_REGEX,
 } from "../utils/validators.js";
-
-const DEFAULT_PAGE = 1;
-const DEFAULT_LIMIT = 12;
-const MAX_LIMIT = 50;
 
 const ALLOWED_CREATE_FIELDS = new Set([
   "title",
@@ -75,11 +79,6 @@ const ALLOWED_LOCATION_FIELDS = new Set([
   "state",
   "postalCode",
 ]);
-
-interface PaginationParams {
-  page: number;
-  limit: number;
-}
 
 const validateBoundedString = (
   value: unknown,
@@ -245,65 +244,15 @@ const assertAllowedBodyKeys = (
   }
 };
 
-const parsePositiveIntQuery = (
-  rawValue: unknown,
-  paramName: string,
-  defaultValue: number,
-  maxValue?: number
-): number => {
-  if (rawValue === undefined) {
-    return defaultValue;
-  }
-
-  if (typeof rawValue !== "string" || !/^\d+$/.test(rawValue.trim())) {
-    throw new AppError(
-      `Invalid pagination parameter: ${paramName} must be a positive integer`,
-      400
-    );
-  }
-
-  const parsed = Number(rawValue.trim());
-  if (!Number.isSafeInteger(parsed) || parsed < 1) {
-    throw new AppError(
-      `Invalid pagination parameter: ${paramName} must be at least 1`,
-      400
-    );
-  }
-
-  if (maxValue !== undefined && parsed > maxValue) {
-    throw new AppError(
-      `Invalid pagination parameter: ${paramName} cannot exceed ${maxValue}`,
-      400
-    );
-  }
-
-  return parsed;
-};
-
-const parsePaginationParams = (
-  query: Record<string, unknown>
-): PaginationParams => {
-  return {
-    page: parsePositiveIntQuery(query.page, "page", DEFAULT_PAGE),
-    limit: parsePositiveIntQuery(
-      query.limit,
-      "limit",
-      DEFAULT_LIMIT,
-      MAX_LIMIT
-    ),
-  };
-};
-
 const fetchPaginatedProperties = async (
   filter: Record<string, unknown>,
-  { page, limit }: PaginationParams
+  sort: Record<string, SortOrder>,
+  { page, limit, skip }: PaginationParams
 ) => {
-  const skip = (page - 1) * limit;
-
   const [totalRecords, properties] = await Promise.all([
     Property.countDocuments(filter),
     Property.find(filter)
-      .sort({ createdAt: -1, _id: -1 })
+      .sort(sort)
       .skip(skip)
       .limit(limit)
       .populate("owner", "fullName")
@@ -322,6 +271,17 @@ const fetchPaginatedProperties = async (
     },
   };
 };
+
+interface PropertyFiltersFacetResult {
+  cities: Array<{ _id: string }>;
+  states: Array<{ _id: string }>;
+  ranges: Array<{
+    minPrice: number | null;
+    maxPrice: number | null;
+    minArea: number | null;
+    maxArea: number | null;
+  }>;
+}
 
 const extractOwnerId = (ownerField: unknown): string | null => {
   if (!ownerField) {
@@ -465,18 +425,75 @@ export const createProperty: RequestHandler = async (req, res, next) => {
 };
 
 /**
+ * GET /api/properties/filters
+ * Publicly returns available property filter metadata and supported options.
+ */
+export const getPropertyFilters: RequestHandler = async (_req, res, next) => {
+  try {
+    const [facetResult] = await Property.aggregate<PropertyFiltersFacetResult>([
+      { $match: { status: "available" } },
+      {
+        $facet: {
+          cities: [
+            { $match: { "location.city": { $type: "string", $ne: "" } } },
+            { $group: { _id: "$location.city" } },
+            { $sort: { _id: 1 } },
+            { $limit: MAX_FILTER_LOCATION_SUGGESTIONS },
+          ],
+          states: [
+            { $match: { "location.state": { $type: "string", $ne: "" } } },
+            { $group: { _id: "$location.state" } },
+            { $sort: { _id: 1 } },
+            { $limit: MAX_FILTER_LOCATION_SUGGESTIONS },
+          ],
+          ranges: [
+            {
+              $group: {
+                _id: null,
+                minPrice: { $min: "$price" },
+                maxPrice: { $max: "$price" },
+                minArea: { $min: "$area" },
+                maxArea: { $max: "$area" },
+              },
+            },
+          ],
+        },
+      },
+    ]);
+
+    const range = facetResult?.ranges[0];
+
+    res.status(200).json({
+      success: true,
+      filters: {
+        propertyTypes: [...PROPERTY_TYPES],
+        listingTypes: [...LISTING_TYPES],
+        cities: (facetResult?.cities ?? []).map((entry) => entry._id),
+        states: (facetResult?.states ?? []).map((entry) => entry._id),
+        priceRange: {
+          min: range?.minPrice ?? null,
+          max: range?.maxPrice ?? null,
+        },
+        areaRange: {
+          min: range?.minArea ?? null,
+          max: range?.maxArea ?? null,
+        },
+        sortOptions: SORT_OPTION_METADATA,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
  * GET /api/properties
- * Publicly lists available properties, newest first, with pagination.
+ * Publicly lists available properties with validated filtering, sorting, and pagination.
  */
 export const getProperties: RequestHandler = async (req, res, next) => {
   try {
-    const paginationParams = parsePaginationParams(
-      req.query as Record<string, unknown>
-    );
-    const result = await fetchPaginatedProperties(
-      { status: "available" },
-      paginationParams
-    );
+    const { filter, sort, pagination } = buildPublicPropertyQuery(req.query);
+    const result = await fetchPaginatedProperties(filter, sort, pagination);
 
     res.status(200).json({
       success: true,
@@ -489,7 +506,7 @@ export const getProperties: RequestHandler = async (req, res, next) => {
 
 /**
  * GET /api/properties/my-properties
- * Lists properties owned by the authenticated user across all statuses.
+ * Lists properties owned by the authenticated user with validated filtering, sorting, and pagination.
  */
 export const getMyProperties: RequestHandler = async (req, res, next) => {
   try {
@@ -497,13 +514,11 @@ export const getMyProperties: RequestHandler = async (req, res, next) => {
       throw new AppError("Authentication required", 401);
     }
 
-    const paginationParams = parsePaginationParams(
-      req.query as Record<string, unknown>
+    const { filter, sort, pagination } = buildOwnerPropertyQuery(
+      req.query,
+      req.user.id
     );
-    const result = await fetchPaginatedProperties(
-      { owner: req.user.id },
-      paginationParams
-    );
+    const result = await fetchPaginatedProperties(filter, sort, pagination);
 
     res.status(200).json({
       success: true,

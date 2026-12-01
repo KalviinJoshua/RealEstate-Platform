@@ -259,6 +259,16 @@ propertySchema.index({ "location.postalCode": 1 });
 propertySchema.index({ price: 1 });
 propertySchema.index({ area: 1 });
 propertySchema.index({ status: 1, createdAt: -1 });
+// Compound indexes supporting public available-property range filters, sorting, and /filters metadata aggregation.
+propertySchema.index({ status: 1, price: 1 });
+propertySchema.index({ status: 1, area: 1 });
+propertySchema.index({ status: 1, "location.city": 1 });
+propertySchema.index({ status: 1, "location.state": 1 });
+
+// Note: Case-insensitive (`i`) and unanchored `$regex` filters (keyword search, location search,
+// and case-insensitive city/state/postalCode/amenities matching) cannot perform fast B-tree prefix
+// lookups without a case-insensitive collation or dedicated search index; selective leading predicates
+// such as `status`, `listingType`, `propertyType`, `price`, and `area` narrow candidate scans first.
 
 export const Property =
   (mongoose.models.Property as PropertyModel | undefined) ??
