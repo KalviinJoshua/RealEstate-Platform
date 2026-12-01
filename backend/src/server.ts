@@ -3,6 +3,8 @@ import cors from "cors";
 import dotenv from "dotenv";
 import helmet from "helmet";
 import { connectDB } from "./config/db.js";
+import { errorHandler, notFoundHandler } from "./middleware/errorMiddleware.js";
+import authRoutes from "./routes/authRoutes.js";
 
 dotenv.config();
 
@@ -26,6 +28,11 @@ app.get("/api/health", (_req, res) => {
     timestamp: new Date().toISOString(),
   });
 });
+
+app.use("/api/auth", authRoutes);
+
+app.use(notFoundHandler);
+app.use(errorHandler);
 
 // Connect MongoDB before starting Express
 const startServer = async (): Promise<void> => {
