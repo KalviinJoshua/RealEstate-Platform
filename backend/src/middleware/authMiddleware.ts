@@ -82,9 +82,28 @@ export const authenticate: RequestHandler = async (req, _res, next) => {
       throw new AppError("Invalid authentication token payload", 401);
     }
 
-    const user = await User.findById(payload.sub).select("_id role").lean();
+    if (
+      typeof payload.tokenVersion !== "number" ||
+      !Number.isInteger(payload.tokenVersion) ||
+      payload.tokenVersion < 0
+    ) {
+      throw new AppError("Invalid authentication token version", 401);
+    }
+
+    const user = await User.findById(payload.sub)
+      .select("_id role tokenVersion")
+      .lean();
     if (!user) {
       throw new AppError("Authenticated user no longer exists", 401);
+    }
+
+    // Existing users created prior to tokenVersion default to version 0.
+    const currentTokenVersion = user.tokenVersion ?? 0;
+    if (payload.tokenVersion !== currentTokenVersion) {
+      throw new AppError(
+        "Authentication token has been invalidated. Please log in again",
+        401
+      );
     }
 
     req.user = {

@@ -6,8 +6,22 @@ export const USER_ROLES = ["user", "agent", "admin"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 const BCRYPT_SALT_ROUNDS = 12;
-const BCRYPT_MAX_PASSWORD_BYTES = 72;
-const MIN_PASSWORD_LENGTH = 8;
+export const BCRYPT_MAX_PASSWORD_BYTES = 72;
+export const MIN_PASSWORD_LENGTH = 8;
+
+/**
+ * Validates bcrypt's 72-byte UTF-8 ceiling and hashes a plaintext password using 12 salt rounds.
+ */
+export const hashPassword = async (plainPassword: string): Promise<string> => {
+  if (Buffer.byteLength(plainPassword, "utf8") > BCRYPT_MAX_PASSWORD_BYTES) {
+    throw new Error(
+      `Password must not exceed ${BCRYPT_MAX_PASSWORD_BYTES} bytes`
+    );
+  }
+
+  const salt = await bcrypt.genSalt(BCRYPT_SALT_ROUNDS);
+  return bcrypt.hash(plainPassword, salt);
+};
 
 export interface IUser {
   fullName: string;
@@ -15,6 +29,7 @@ export interface IUser {
   password: string;
   phone?: string;
   role: UserRole;
+  tokenVersion: number;
   passwordResetToken?: string;
   passwordResetExpires?: Date;
   createdAt: Date;
@@ -82,6 +97,11 @@ const userSchema = new Schema<IUser, UserModel, IUserMethods>(
       },
       default: "user",
     },
+    tokenVersion: {
+      type: Number,
+      default: 0,
+      min: [0, "Token version cannot be negative"],
+    },
     passwordResetToken: {
       type: String,
       select: false,
@@ -112,15 +132,7 @@ userSchema.pre("save", async function () {
     return;
   }
 
-  // Enforce the 72-byte limit again before hashing in case pre-save runs without validation.
-  if (Buffer.byteLength(this.password, "utf8") > BCRYPT_MAX_PASSWORD_BYTES) {
-    throw new Error(
-      `Password must not exceed ${BCRYPT_MAX_PASSWORD_BYTES} bytes`
-    );
-  }
-
-  const salt = await bcrypt.genSalt(BCRYPT_SALT_ROUNDS);
-  this.password = await bcrypt.hash(this.password, salt);
+  this.password = await hashPassword(this.password);
 });
 
 userSchema.methods.comparePassword = async function (

@@ -49,19 +49,32 @@ export const getJwtExpiresIn = (): NonNullable<SignOptions["expiresIn"]> => {
   return rawExpiresIn as NonNullable<SignOptions["expiresIn"]>;
 };
 
+export interface AccessTokenPayload {
+  tokenVersion: number;
+}
+
 /**
- * Generates a signed JWT access token with the user ID as the subject.
+ * Generates a signed JWT access token with the user ID as the subject and tokenVersion claim.
  */
-export const generateToken = (userId: string): string => {
+export const generateToken = (
+  userId: string,
+  tokenVersion = 0
+): string => {
   const normalizedUserId = userId.trim();
   if (!normalizedUserId) {
     throw new Error("User ID is required to generate an access token");
   }
 
+  if (!Number.isInteger(tokenVersion) || tokenVersion < 0) {
+    throw new Error("Token version must be a non-negative integer");
+  }
+
   const secret = getJwtSecret();
   const expiresIn = getJwtExpiresIn();
 
-  return jwt.sign({}, secret, {
+  const payload: AccessTokenPayload = { tokenVersion };
+
+  return jwt.sign(payload, secret, {
     algorithm: JWT_ALGORITHM,
     expiresIn,
     subject: normalizedUserId,

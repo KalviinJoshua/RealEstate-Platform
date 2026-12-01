@@ -1,11 +1,27 @@
+import crypto from "node:crypto";
 import type { RequestHandler } from "express";
 import { AppError } from "../middleware/errorMiddleware.js";
-import { User, type UserDocument, type UserRole } from "../models/User.js";
+import {
+  BCRYPT_MAX_PASSWORD_BYTES,
+  hashPassword,
+  MIN_PASSWORD_LENGTH,
+  User,
+  type UserDocument,
+  type UserRole,
+} from "../models/User.js";
+import {
+  getFrontendUrl,
+  sendPasswordResetEmail,
+} from "../services/emailService.js";
 import { generateToken } from "../utils/generateToken.js";
 import { EMAIL_REGEX, PHONE_REGEX } from "../utils/validators.js";
 
-const MIN_PASSWORD_LENGTH = 8;
-const BCRYPT_MAX_PASSWORD_BYTES = 72;
+const RESET_TOKEN_BYTES = 32;
+const RESET_TOKEN_HEX_REGEX = /^[a-f0-9]{64}$/i;
+const RESET_TOKEN_EXPIRY_MINUTES = 15;
+const RESET_TOKEN_EXPIRY_MS = RESET_TOKEN_EXPIRY_MINUTES * 60 * 1000;
+const GENERIC_FORGOT_PASSWORD_MESSAGE =
+  "If an account with that email exists, a password reset link has been sent.";
 
 interface SafeUserResponse {
   id: string;
@@ -42,6 +58,45 @@ const isDuplicateKeyError = (error: unknown): boolean => {
   );
 };
 
+const validateAndNormalizeEmail = (email: unknown): string => {
+  if (typeof email !== "string") {
+    throw new AppError("Please provide a valid email address", 400);
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  if (
+    !normalizedEmail ||
+    normalizedEmail.length > 254 ||
+    !EMAIL_REGEX.test(normalizedEmail)
+  ) {
+    throw new AppError("Please provide a valid email address", 400);
+  }
+
+  return normalizedEmail;
+};
+
+const validateNewPassword = (password: unknown): string => {
+  if (typeof password !== "string" || password.length < MIN_PASSWORD_LENGTH) {
+    throw new AppError(
+      `Password is required and must be at least ${MIN_PASSWORD_LENGTH} characters`,
+      400
+    );
+  }
+
+  if (Buffer.byteLength(password, "utf8") > BCRYPT_MAX_PASSWORD_BYTES) {
+    throw new AppError(
+      `Password must not exceed ${BCRYPT_MAX_PASSWORD_BYTES} bytes`,
+      400
+    );
+  }
+
+  return password;
+};
+
+const hashResetToken = (rawToken: string): string => {
+  return crypto.createHash("sha256").update(rawToken).digest("hex");
+};
+
 /**
  * POST /api/auth/register
  * Registers a standard user account and returns a signed JWT.
@@ -73,32 +128,8 @@ export const register: RequestHandler = async (req, res, next) => {
       throw new AppError("Full name must not exceed 100 characters", 400);
     }
 
-    if (typeof email !== "string") {
-      throw new AppError("A valid email address is required", 400);
-    }
-
-    const normalizedEmail = email.trim().toLowerCase();
-    if (
-      !normalizedEmail ||
-      normalizedEmail.length > 254 ||
-      !EMAIL_REGEX.test(normalizedEmail)
-    ) {
-      throw new AppError("Please provide a valid email address", 400);
-    }
-
-    if (typeof password !== "string" || password.length < MIN_PASSWORD_LENGTH) {
-      throw new AppError(
-        `Password is required and must be at least ${MIN_PASSWORD_LENGTH} characters`,
-        400
-      );
-    }
-
-    if (Buffer.byteLength(password, "utf8") > BCRYPT_MAX_PASSWORD_BYTES) {
-      throw new AppError(
-        `Password must not exceed ${BCRYPT_MAX_PASSWORD_BYTES} bytes`,
-        400
-      );
-    }
+    const normalizedEmail = validateAndNormalizeEmail(email);
+    const validPassword = validateNewPassword(password);
 
     let normalizedPhone: string | undefined;
     if (phone !== undefined) {
@@ -125,7 +156,7 @@ export const register: RequestHandler = async (req, res, next) => {
       createdUser = await User.create({
         fullName: normalizedFullName,
         email: normalizedEmail,
-        password,
+        password: validPassword,
         ...(normalizedPhone ? { phone: normalizedPhone } : {}),
         role: "user",
       });
@@ -136,7 +167,10 @@ export const register: RequestHandler = async (req, res, next) => {
       throw error;
     }
 
-    const token = generateToken(createdUser._id.toString());
+    const token = generateToken(
+      createdUser._id.toString(),
+      createdUser.tokenVersion ?? 0
+    );
 
     res.status(201).json({
       success: true,
@@ -165,10 +199,7 @@ export const login: RequestHandler = async (req, res, next) => {
       throw new AppError("Email and password are required", 400);
     }
 
-    const normalizedEmail = email.trim().toLowerCase();
-    if (!normalizedEmail || !EMAIL_REGEX.test(normalizedEmail)) {
-      throw new AppError("Please provide a valid email address", 400);
-    }
+    const normalizedEmail = validateAndNormalizeEmail(email);
 
     if (password.length === 0) {
       throw new AppError("Password is required", 400);
@@ -187,7 +218,7 @@ export const login: RequestHandler = async (req, res, next) => {
       throw new AppError("Invalid email or password", 401);
     }
 
-    const token = generateToken(user._id.toString());
+    const token = generateToken(user._id.toString(), user.tokenVersion ?? 0);
 
     res.status(200).json({
       success: true,
@@ -221,6 +252,143 @@ export const getMe: RequestHandler = async (req, res, next) => {
     res.status(200).json({
       success: true,
       user: formatSafeUser(user),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /api/auth/forgot-password
+ * Generates a short-lived password reset token and emails the reset link without leaking account existence.
+ */
+export const forgotPassword: RequestHandler = async (req, res, next) => {
+  try {
+    if (!isPlainObject(req.body)) {
+      throw new AppError("Request body must be a JSON object", 400);
+    }
+
+    const normalizedEmail = validateAndNormalizeEmail(req.body.email);
+
+    const user = await User.findOne({ email: normalizedEmail })
+      .select("_id fullName email")
+      .lean();
+
+    if (!user) {
+      res.status(200).json({
+        success: true,
+        message: GENERIC_FORGOT_PASSWORD_MESSAGE,
+      });
+      return;
+    }
+
+    const rawToken = crypto.randomBytes(RESET_TOKEN_BYTES).toString("hex");
+    const hashedToken = hashResetToken(rawToken);
+    const resetExpires = new Date(Date.now() + RESET_TOKEN_EXPIRY_MS);
+
+    await User.updateOne(
+      { _id: user._id },
+      {
+        $set: {
+          passwordResetToken: hashedToken,
+          passwordResetExpires: resetExpires,
+        },
+      }
+    );
+
+    try {
+      const frontendUrl = getFrontendUrl();
+      const resetUrl = `${frontendUrl}/reset-password?token=${encodeURIComponent(rawToken)}`;
+
+      await sendPasswordResetEmail({
+        to: user.email,
+        fullName: user.fullName,
+        resetUrl,
+        expiresInMinutes: RESET_TOKEN_EXPIRY_MINUTES,
+      });
+    } catch {
+      // Only clear this exact token so a concurrent newer reset request is not wiped out.
+      await User.updateOne(
+        {
+          _id: user._id,
+          passwordResetToken: hashedToken,
+        },
+        {
+          $unset: {
+            passwordResetToken: 1,
+            passwordResetExpires: 1,
+          },
+        }
+      );
+      console.error("Password reset email delivery failed");
+    }
+
+    res.status(200).json({
+      success: true,
+      message: GENERIC_FORGOT_PASSWORD_MESSAGE,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * POST /api/auth/reset-password
+ * Atomically verifies and consumes a password reset token, updates the password hash, and invalidates existing JWTs.
+ */
+export const resetPassword: RequestHandler = async (req, res, next) => {
+  try {
+    if (!isPlainObject(req.body)) {
+      throw new AppError("Request body must be a JSON object", 400);
+    }
+
+    const { token, password } = req.body;
+
+    if (typeof token !== "string") {
+      throw new AppError("A valid password reset token is required", 400);
+    }
+
+    const normalizedToken = token.trim();
+    if (!RESET_TOKEN_HEX_REGEX.test(normalizedToken)) {
+      throw new AppError("Invalid password reset token format", 400);
+    }
+
+    const validPassword = validateNewPassword(password);
+    const hashedToken = hashResetToken(normalizedToken);
+    const hashedPassword = await hashPassword(validPassword);
+
+    // Atomically claim the token, set the bcrypt hash, clear reset fields, and increment tokenVersion.
+    const updatedUser = await User.findOneAndUpdate(
+      {
+        passwordResetToken: hashedToken,
+        passwordResetExpires: { $gt: new Date() },
+      },
+      {
+        $set: {
+          password: hashedPassword,
+        },
+        $unset: {
+          passwordResetToken: 1,
+          passwordResetExpires: 1,
+        },
+        $inc: {
+          tokenVersion: 1,
+        },
+      },
+      {
+        returnDocument: "after",
+        runValidators: true,
+      }
+    );
+
+    if (!updatedUser) {
+      throw new AppError("Password reset token is invalid or has expired", 400);
+    }
+
+    res.status(200).json({
+      success: true,
+      message:
+        "Password has been reset successfully. Please log in with your new password.",
     });
   } catch (error) {
     next(error);
