@@ -1,4 +1,4 @@
-import type { RequestHandler } from "express";
+import type { Request, RequestHandler } from "express";
 import jwt, { type JwtPayload } from "jsonwebtoken";
 import mongoose from "mongoose";
 import { User, type UserRole } from "../models/User.js";
@@ -62,55 +62,76 @@ const verifyAccessToken = (token: string, secret: string): JwtPayload => {
   }
 };
 
+const authenticateFromHeader = async (req: Request): Promise<void> => {
+  const token = extractBearerToken(req.headers.authorization);
+  if (!token) {
+    throw new AppError("Authentication token is missing or malformed", 401);
+  }
+
+  const secret = getJwtSecret();
+  const payload = verifyAccessToken(token, secret);
+
+  if (
+    typeof payload.sub !== "string" ||
+    !mongoose.Types.ObjectId.isValid(payload.sub)
+  ) {
+    throw new AppError("Invalid authentication token payload", 401);
+  }
+
+  if (
+    typeof payload.tokenVersion !== "number" ||
+    !Number.isInteger(payload.tokenVersion) ||
+    payload.tokenVersion < 0
+  ) {
+    throw new AppError("Invalid authentication token version", 401);
+  }
+
+  const user = await User.findById(payload.sub)
+    .select("_id role tokenVersion")
+    .lean();
+  if (!user) {
+    throw new AppError("Authenticated user no longer exists", 401);
+  }
+
+  // Existing users created prior to tokenVersion default to version 0.
+  const currentTokenVersion = user.tokenVersion ?? 0;
+  if (payload.tokenVersion !== currentTokenVersion) {
+    throw new AppError(
+      "Authentication token has been invalidated. Please log in again",
+      401
+    );
+  }
+
+  req.user = {
+    id: user._id.toString(),
+    role: user.role,
+  };
+};
+
 /**
  * Verifies the Bearer JWT, loads the user from MongoDB, and attaches id and role to req.user.
  */
 export const authenticate: RequestHandler = async (req, _res, next) => {
   try {
-    const token = extractBearerToken(req.headers.authorization);
-    if (!token) {
-      throw new AppError("Authentication token is missing or malformed", 401);
+    await authenticateFromHeader(req);
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * Allows requests without an Authorization header to proceed as guests,
+ * while strictly validating any supplied Authorization header.
+ */
+export const optionalAuthenticate: RequestHandler = async (req, _res, next) => {
+  try {
+    if (req.headers.authorization === undefined) {
+      next();
+      return;
     }
 
-    const secret = getJwtSecret();
-    const payload = verifyAccessToken(token, secret);
-
-    if (
-      typeof payload.sub !== "string" ||
-      !mongoose.Types.ObjectId.isValid(payload.sub)
-    ) {
-      throw new AppError("Invalid authentication token payload", 401);
-    }
-
-    if (
-      typeof payload.tokenVersion !== "number" ||
-      !Number.isInteger(payload.tokenVersion) ||
-      payload.tokenVersion < 0
-    ) {
-      throw new AppError("Invalid authentication token version", 401);
-    }
-
-    const user = await User.findById(payload.sub)
-      .select("_id role tokenVersion")
-      .lean();
-    if (!user) {
-      throw new AppError("Authenticated user no longer exists", 401);
-    }
-
-    // Existing users created prior to tokenVersion default to version 0.
-    const currentTokenVersion = user.tokenVersion ?? 0;
-    if (payload.tokenVersion !== currentTokenVersion) {
-      throw new AppError(
-        "Authentication token has been invalidated. Please log in again",
-        401
-      );
-    }
-
-    req.user = {
-      id: user._id.toString(),
-      role: user.role,
-    };
-
+    await authenticateFromHeader(req);
     next();
   } catch (error) {
     next(error);

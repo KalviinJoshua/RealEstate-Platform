@@ -4,6 +4,7 @@ import dotenv from "dotenv";
 import helmet from "helmet";
 import { connectDB } from "./config/db.js";
 import { errorHandler, notFoundHandler } from "./middleware/errorMiddleware.js";
+import appointmentRoutes from "./routes/appointmentRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
 import propertyRoutes from "./routes/propertyRoutes.js";
 
@@ -32,6 +33,7 @@ app.get("/api/health", (_req, res) => {
 
 app.use("/api/auth", authRoutes);
 app.use("/api/properties", propertyRoutes);
+app.use("/api/appointments", appointmentRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

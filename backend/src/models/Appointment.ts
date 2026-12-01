@@ -120,6 +120,17 @@ appointmentSchema.index({ property: 1, status: 1, appointmentDate: 1 });
 appointmentSchema.index({ user: 1, appointmentDate: -1 }, { sparse: true });
 appointmentSchema.index({ visitorEmail: 1, appointmentDate: -1 });
 appointmentSchema.index({ status: 1, appointmentDate: 1 });
+// Prevent duplicate active bookings for the same property, visitor email, and exact UTC timestamp
+// without blocking other visitors or re-booking after cancellation/completion.
+appointmentSchema.index(
+  { property: 1, visitorEmail: 1, appointmentDate: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      status: { $in: ["pending", "confirmed"] },
+    },
+  }
+);
 
 export const Appointment =
   (mongoose.models.Appointment as AppointmentModel | undefined) ??
