@@ -94,20 +94,28 @@ export const propertyService = {
   },
 
   async getMyProperties(
-    filters?: OwnerPropertyFilters
+    filters?: OwnerPropertyFilters,
+    options?: PropertyRequestOptions
   ): Promise<PropertyListResponse> {
     const response = await api.get<PropertyListResponse>(
       "/properties/my-properties",
       {
         params: buildPropertyQueryParams(filters),
+        signal: options?.signal,
       }
     );
     return response.data;
   },
 
-  async getMyPropertyById(propertyId: string): Promise<PropertyDetailResponse> {
+  async getMyPropertyById(
+    propertyId: string,
+    options?: PropertyRequestOptions
+  ): Promise<PropertyDetailResponse> {
     const response = await api.get<PropertyDetailResponse>(
-      `/properties/my-properties/${encodeURIComponent(propertyId)}`
+      `/properties/my-properties/${encodeURIComponent(propertyId)}`,
+      {
+        signal: options?.signal,
+      }
     );
     return response.data;
   },

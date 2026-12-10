@@ -1,8 +1,10 @@
 import {
   LISTING_TYPES,
   PROPERTY_SORT_OPTIONS,
+  PROPERTY_STATUSES,
   PROPERTY_TYPES,
   type ListingType,
+  type OwnerPropertyFilters,
   type PropertyFilters,
   type PropertySortOption,
   type PropertyType,
@@ -614,4 +616,77 @@ export const getActiveFilterChips = (
   }
 
   return chips;
+};
+
+export const parseOwnerPropertyFiltersFromSearchParams = (
+  searchParams: URLSearchParams
+): OwnerPropertyFilters => {
+  const search = parseSanitizedText(
+    searchParams.get("search"),
+    MAX_SEARCH_LENGTH
+  );
+  const propertyType = parseSanitizedEnum(
+    searchParams.get("propertyType"),
+    PROPERTY_TYPES
+  );
+  const listingType = parseSanitizedEnum(
+    searchParams.get("listingType"),
+    LISTING_TYPES
+  );
+  const status = parseSanitizedEnum(
+    searchParams.get("status"),
+    PROPERTY_STATUSES
+  );
+  const sort =
+    parseSanitizedEnum(searchParams.get("sort"), PROPERTY_SORT_OPTIONS) ??
+    "newest";
+  const limit =
+    parseSanitizedNumber(searchParams.get("limit"), {
+      integerOnly: true,
+      min: 1,
+      max: MAX_PROPERTY_LIMIT,
+    }) ?? DEFAULT_PROPERTY_LIMIT;
+
+  let page =
+    parseSanitizedNumber(searchParams.get("page"), {
+      integerOnly: true,
+      min: 1,
+      max: MAX_PROPERTY_PAGE,
+    }) ?? DEFAULT_PROPERTY_PAGE;
+
+  if ((page - 1) * limit > MAX_PROPERTY_SKIP) {
+    page = DEFAULT_PROPERTY_PAGE;
+  }
+
+  return {
+    ...(search ? { search } : {}),
+    ...(propertyType ? { propertyType } : {}),
+    ...(listingType ? { listingType } : {}),
+    ...(status ? { status } : {}),
+    sort,
+    page,
+    limit,
+  };
+};
+
+export const buildSearchParamsFromOwnerFilters = (
+  filters: OwnerPropertyFilters
+): URLSearchParams => {
+  const params = new URLSearchParams();
+
+  if (filters.search) params.set("search", filters.search);
+  if (filters.propertyType) params.set("propertyType", filters.propertyType);
+  if (filters.listingType) params.set("listingType", filters.listingType);
+  if (filters.status) params.set("status", filters.status);
+  if (filters.sort && filters.sort !== "newest") {
+    params.set("sort", filters.sort);
+  }
+  if (filters.page && filters.page > 1) {
+    params.set("page", String(filters.page));
+  }
+  if (filters.limit && filters.limit !== DEFAULT_PROPERTY_LIMIT) {
+    params.set("limit", String(filters.limit));
+  }
+
+  return params;
 };
