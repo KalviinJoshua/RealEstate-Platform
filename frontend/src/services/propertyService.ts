@@ -80,9 +80,15 @@ export const propertyService = {
     return response.data;
   },
 
-  async getPropertyById(propertyId: string): Promise<PropertyDetailResponse> {
+  async getPropertyById(
+    propertyId: string,
+    options?: PropertyRequestOptions
+  ): Promise<PropertyDetailResponse> {
     const response = await api.get<PropertyDetailResponse>(
-      `/properties/${encodeURIComponent(propertyId)}`
+      `/properties/${encodeURIComponent(propertyId)}`,
+      {
+        signal: options?.signal,
+      }
     );
     return response.data;
   },

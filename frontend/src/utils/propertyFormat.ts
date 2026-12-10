@@ -1,11 +1,13 @@
 import {
   LISTING_TYPES,
+  PROPERTY_STATUSES,
   PROPERTY_TYPES,
   type ListingType,
   type Property,
   type PropertyLocation,
   type PropertySortOption,
   type PropertySortOptionMetadata,
+  type PropertyStatus,
   type PropertyType,
 } from "../types/property.ts";
 import { normalizeApiError } from "../services/api.ts";
@@ -36,6 +38,21 @@ export const PROPERTY_TYPE_LABELS: Record<PropertyType, string> = {
 export const LISTING_TYPE_LABELS: Record<ListingType, string> = {
   sale: "For Sale",
   rent: "For Rent",
+};
+
+export const PROPERTY_STATUS_LABELS: Record<PropertyStatus, string> = {
+  available: "Available",
+  sold: "Sold",
+  rented: "Rented",
+  inactive: "Unavailable",
+};
+
+const MONGO_OBJECT_ID_REGEX = /^[a-fA-F0-9]{24}$/;
+
+export const isValidMongoObjectId = (
+  value: string | undefined | null
+): value is string => {
+  return typeof value === "string" && MONGO_OBJECT_ID_REGEX.test(value.trim());
 };
 
 export const DEFAULT_SORT_OPTION_METADATA: readonly PropertySortOptionMetadata[] =
@@ -129,6 +146,49 @@ export const getPropertyOwnerName = (property: Property): string | null => {
     return trimmed.length > 0 ? trimmed : null;
   }
   return null;
+};
+
+export const getPropertyOwnerId = (property: Property): string | null => {
+  if (typeof property.owner === "string") {
+    const trimmed = property.owner.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  if (
+    typeof property.owner === "object" &&
+    property.owner !== null &&
+    "_id" in property.owner &&
+    typeof property.owner._id === "string"
+  ) {
+    const trimmed = property.owner._id.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+  return null;
+};
+
+export const formatPropertyStatusLabel = (status: PropertyStatus): string => {
+  if (PROPERTY_STATUSES.includes(status)) {
+    return PROPERTY_STATUS_LABELS[status];
+  }
+  return "Unknown";
+};
+
+export const formatFullAddress = (
+  location?: Partial<PropertyLocation> | null
+): string => {
+  if (!location) {
+    return "Address unavailable";
+  }
+
+  const address = location.address?.trim();
+  const city = location.city?.trim();
+  const state = location.state?.trim();
+  const postalCode = location.postalCode?.trim();
+
+  const cityState = [city, state].filter(Boolean).join(", ");
+  const cityStatePostal = [cityState, postalCode].filter(Boolean).join(" ");
+  const parts = [address, cityStatePostal].filter(Boolean);
+
+  return parts.length > 0 ? parts.join(", ") : "Address unavailable";
 };
 
 export const getSafeImageUrl = (rawUrl?: string | null): string | null => {
