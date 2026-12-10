@@ -19,6 +19,7 @@ import { AboutPage } from "../pages/public/AboutPage.tsx";
 import { ContactPage } from "../pages/public/ContactPage.tsx";
 import { HomePage } from "../pages/public/HomePage.tsx";
 import { NotFoundPage } from "../pages/public/NotFoundPage.tsx";
+import { GuestOnlyRoute } from "./GuestOnlyRoute.tsx";
 import { ProtectedRoute } from "./ProtectedRoute.tsx";
 
 export const AppRouter = () => {
@@ -34,8 +35,10 @@ export const AppRouter = () => {
       </Route>
 
       <Route element={<AuthLayout />}>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
+        <Route element={<GuestOnlyRoute />}>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+        </Route>
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
       </Route>
