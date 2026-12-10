@@ -24,6 +24,7 @@ export class ApiRequestError extends Error implements ApiError {
   readonly errors?: ApiErrorDetail[];
   readonly isNetworkError?: boolean;
   readonly isTimeout?: boolean;
+  readonly isCanceled?: boolean;
 
   constructor(payload: ApiError) {
     super(payload.message);
@@ -32,6 +33,7 @@ export class ApiRequestError extends Error implements ApiError {
     this.errors = payload.errors;
     this.isNetworkError = payload.isNetworkError;
     this.isTimeout = payload.isTimeout;
+    this.isCanceled = payload.isCanceled;
   }
 }
 
@@ -39,6 +41,16 @@ export const isApiRequestError = (
   error: unknown
 ): error is ApiRequestError => {
   return error instanceof ApiRequestError;
+};
+
+export const isRequestCanceled = (error: unknown): boolean => {
+  if (error instanceof ApiRequestError) {
+    return Boolean(error.isCanceled);
+  }
+  if (axios.isCancel(error)) {
+    return true;
+  }
+  return error instanceof DOMException && error.name === "AbortError";
 };
 
 interface BackendErrorBody {
@@ -78,7 +90,23 @@ export const normalizeApiError = (error: unknown): ApiRequestError => {
     return error;
   }
 
+  if (axios.isCancel(error)) {
+    return new ApiRequestError({
+      status: 0,
+      message: "Request was cancelled.",
+      isCanceled: true,
+    });
+  }
+
   if (axios.isAxiosError(error)) {
+    if (error.code === "ERR_CANCELED") {
+      return new ApiRequestError({
+        status: 0,
+        message: "Request was cancelled.",
+        isCanceled: true,
+      });
+    }
+
     if (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT") {
       return new ApiRequestError({
         status: 408,

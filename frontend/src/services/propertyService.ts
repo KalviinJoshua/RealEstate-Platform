@@ -52,17 +52,30 @@ const buildPropertyQueryParams = (
   return params;
 };
 
+export interface PropertyRequestOptions {
+  signal?: AbortSignal;
+}
+
 export const propertyService = {
-  async getProperties(filters?: PropertyFilters): Promise<PropertyListResponse> {
+  async getProperties(
+    filters?: PropertyFilters,
+    options?: PropertyRequestOptions
+  ): Promise<PropertyListResponse> {
     const response = await api.get<PropertyListResponse>("/properties", {
       params: buildPropertyQueryParams(filters),
+      signal: options?.signal,
     });
     return response.data;
   },
 
-  async getPropertyFilters(): Promise<PropertyFilterMetadataResponse> {
+  async getPropertyFilters(
+    options?: PropertyRequestOptions
+  ): Promise<PropertyFilterMetadataResponse> {
     const response = await api.get<PropertyFilterMetadataResponse>(
-      "/properties/filters"
+      "/properties/filters",
+      {
+        signal: options?.signal,
+      }
     );
     return response.data;
   },

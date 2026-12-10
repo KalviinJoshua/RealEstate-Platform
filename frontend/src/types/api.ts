@@ -9,6 +9,7 @@ export interface ApiError {
   errors?: ApiErrorDetail[];
   isNetworkError?: boolean;
   isTimeout?: boolean;
+  isCanceled?: boolean;
 }
 
 export interface ApiMessageResponse {
