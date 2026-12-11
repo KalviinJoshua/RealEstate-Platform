@@ -12,12 +12,56 @@ dotenv.config();
 
 const app = express();
 const PORT = Number(process.env.PORT) || 5000;
+const isProduction = process.env.NODE_ENV === "production";
+
+const parseTrustProxy = (): number | false => {
+  const raw = process.env.TRUST_PROXY?.trim();
+  if (!raw) {
+    return isProduction ? 1 : false;
+  }
+  if (raw === "false" || raw === "0") {
+    return false;
+  }
+  const hops = Number(raw);
+  if (Number.isInteger(hops) && hops > 0) {
+    return hops;
+  }
+  return false;
+};
+
+const parseCorsOrigins = (): string[] => {
+  const raw = process.env.CORS_ORIGIN?.trim();
+  if (!raw) {
+    return isProduction ? [] : ["http://localhost:5173"];
+  }
+  return raw
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter((origin) => origin.length > 0);
+};
+
+const trustProxy = parseTrustProxy();
+if (trustProxy !== false) {
+  app.set("trust proxy", trustProxy);
+}
+
+const allowedOrigins = parseCorsOrigins();
 
 app.use(helmet());
 
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN || "http://localhost:5173",
+    origin: (origin, callback) => {
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
+      if (allowedOrigins.includes(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(null, false);
+    },
   })
 );
 
