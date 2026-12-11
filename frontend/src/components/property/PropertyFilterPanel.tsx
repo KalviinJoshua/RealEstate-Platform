@@ -137,7 +137,7 @@ export const PropertyFilterPanel = ({
             onClick={() => onDraftChange({ listingType: "" })}
             aria-pressed={draft.listingType === ""}
             className={cn(
-              "rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+              "rounded-md px-2.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
               draft.listingType === ""
                 ? "bg-primary text-white shadow-2xs"
                 : "text-secondary hover:text-primary"
@@ -152,7 +152,7 @@ export const PropertyFilterPanel = ({
               onClick={() => onDraftChange({ listingType: type as ListingType })}
               aria-pressed={draft.listingType === type}
               className={cn(
-                "rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                "rounded-md px-2.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                 draft.listingType === type
                   ? "bg-primary text-white shadow-2xs"
                   : "text-secondary hover:text-primary"

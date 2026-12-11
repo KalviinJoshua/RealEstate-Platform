@@ -4,13 +4,16 @@ import {
   Building2,
   CalendarCheck,
   CalendarClock,
+  CheckCheck,
   CheckCircle2,
+  Clock,
   Edit3,
   EyeOff,
   Home,
   KeyRound,
   PlusCircle,
   Tag,
+  XCircle,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
@@ -28,8 +31,14 @@ import {
 } from "../../components/common/index.ts";
 import { useAuth } from "../../hooks/useAuth.ts";
 import { isRequestCanceled } from "../../services/api.ts";
+import { appointmentService } from "../../services/appointmentService.ts";
 import { propertyService } from "../../services/propertyService.ts";
+import type {
+  AppointmentDashboardStats,
+  AppointmentStatsSummary,
+} from "../../types/appointment.ts";
 import type { Property, PropertyStatus } from "../../types/property.ts";
+import { getSafeAppointmentApiErrorMessage } from "../../utils/appointmentValidation.ts";
 import {
   formatListingTypeLabel,
   formatPropertyLocation,
@@ -62,6 +71,54 @@ const STATUS_BADGE_VARIANT: Record<PropertyStatus, BadgeVariant> = {
   inactive: "neutral",
 };
 
+const buildAppointmentStatItems = (
+  summary: AppointmentStatsSummary,
+  basePath: "/dashboard/appointments" | "/dashboard/appointments/incoming"
+) => [
+  {
+    label: "Total",
+    value: summary.total,
+    to: basePath,
+    icon: CalendarCheck,
+    accentClass: "bg-slate-100 text-primary",
+  },
+  {
+    label: "Pending",
+    value: summary.pending,
+    to: `${basePath}?status=pending`,
+    icon: Clock,
+    accentClass: "bg-amber-50 text-warning",
+  },
+  {
+    label: "Confirmed",
+    value: summary.confirmed,
+    to: `${basePath}?status=confirmed`,
+    icon: CheckCircle2,
+    accentClass: "bg-blue-50 text-accent",
+  },
+  {
+    label: "Upcoming",
+    value: summary.upcoming,
+    to: basePath,
+    icon: CalendarClock,
+    accentClass: "bg-indigo-50 text-primary",
+  },
+  {
+    label: "Completed",
+    value: summary.completed,
+    to: `${basePath}?status=completed`,
+    icon: CheckCheck,
+    accentClass: "bg-green-50 text-success",
+  },
+  {
+    label: "Cancelled",
+    value: summary.cancelled,
+    to: `${basePath}?status=cancelled`,
+    icon: XCircle,
+    accentClass: "bg-red-50 text-error",
+  },
+];
+
 export const DashboardOverviewPage = () => {
   const { user } = useAuth();
 
@@ -71,7 +128,17 @@ export const DashboardOverviewPage = () => {
   const [error, setError] = useState<string | null>(null);
   const [retryTick, setRetryTick] = useState(0);
 
+  const [appointmentStats, setAppointmentStats] =
+    useState<AppointmentDashboardStats | null>(null);
+  const [isAppointmentStatsLoading, setIsAppointmentStatsLoading] =
+    useState(true);
+  const [appointmentStatsError, setAppointmentStatsError] = useState<
+    string | null
+  >(null);
+  const [appointmentRetryTick, setAppointmentRetryTick] = useState(0);
+
   const requestIdRef = useRef(0);
+  const appointmentRequestIdRef = useRef(0);
 
   useEffect(() => {
     const previousTitle = document.title;
@@ -145,6 +212,47 @@ export const DashboardOverviewPage = () => {
       controller.abort();
     };
   }, [retryTick]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const requestId = appointmentRequestIdRef.current + 1;
+    appointmentRequestIdRef.current = requestId;
+
+    setIsAppointmentStatsLoading(true);
+    setAppointmentStatsError(null);
+
+    appointmentService
+      .getDashboardStats({ signal: controller.signal })
+      .then((response) => {
+        if (appointmentRequestIdRef.current !== requestId) {
+          return;
+        }
+        setAppointmentStats(response.dashboard);
+      })
+      .catch((err: unknown) => {
+        if (
+          appointmentRequestIdRef.current !== requestId ||
+          isRequestCanceled(err)
+        ) {
+          return;
+        }
+        setAppointmentStatsError(
+          getSafeAppointmentApiErrorMessage(
+            err,
+            "Unable to load appointment statistics right now."
+          )
+        );
+      })
+      .finally(() => {
+        if (appointmentRequestIdRef.current === requestId) {
+          setIsAppointmentStatsLoading(false);
+        }
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [appointmentRetryTick]);
 
   const statCards = [
     {
@@ -363,48 +471,154 @@ export const DashboardOverviewPage = () => {
         </>
       )}
 
-      {/* Appointments Navigation Links */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        <Card>
-          <CardContent className="flex items-start justify-between gap-4 p-5">
-            <div className="space-y-1">
-              <div className="inline-flex items-center gap-2 text-sm font-semibold text-primary">
-                <CalendarCheck className="h-4 w-4 text-accent" aria-hidden="true" />
-                <span>My Appointments</span>
+      {/* Appointment Summary Statistics */}
+      <section aria-label="Appointment summary statistics" className="space-y-4">
+        {isAppointmentStatsLoading ? (
+          <div
+            aria-busy="true"
+            aria-label="Loading appointment statistics"
+            className="grid grid-cols-1 gap-4 xl:grid-cols-2"
+          >
+            {Array.from({ length: 2 }, (_, index) => (
+              <div
+                key={index}
+                className="rounded-xl border border-border bg-surface p-6"
+              >
+                <LoadingSkeleton className="h-5 w-44" />
+                <LoadingSkeleton className="mt-2 h-4 w-64" />
+                <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  {Array.from({ length: 6 }, (__, tileIndex) => (
+                    <LoadingSkeleton
+                      key={tileIndex}
+                      className="h-20 rounded-lg"
+                    />
+                  ))}
+                </div>
               </div>
-              <p className="text-xs leading-relaxed text-secondary">
-                Review property viewing requests you have submitted for other
-                listings.
-              </p>
-            </div>
-            <Link to="/dashboard/appointments" className="shrink-0">
-              <Button variant="outline" size="sm">
-                Open
-              </Button>
-            </Link>
-          </CardContent>
-        </Card>
+            ))}
+          </div>
+        ) : appointmentStatsError ? (
+          <ErrorState
+            title="Unable to load appointment statistics"
+            message={appointmentStatsError}
+            onRetry={() => setAppointmentRetryTick((tick) => tick + 1)}
+          />
+        ) : appointmentStats ? (
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            {/* Requested Appointments */}
+            <Card>
+              <CardHeader className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <CalendarCheck
+                      className="h-4 w-4 text-accent"
+                      aria-hidden="true"
+                    />
+                    <span>Requested Appointments</span>
+                  </CardTitle>
+                  <CardDescription>
+                    Viewing requests you have submitted for properties.
+                  </CardDescription>
+                </div>
+                <Link
+                  to="/dashboard/appointments"
+                  className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-accent hover:text-accent-hover hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
+                >
+                  <span>My Appointments</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  {buildAppointmentStatItems(
+                    appointmentStats.requested,
+                    "/dashboard/appointments"
+                  ).map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <Link
+                        key={item.label}
+                        to={item.to}
+                        className="rounded-lg border border-border bg-background/60 p-3.5 transition-colors hover:border-accent/40 hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-secondary">
+                            {item.label}
+                          </span>
+                          <span
+                            className={`flex h-6 w-6 items-center justify-center rounded-md ${item.accentClass}`}
+                          >
+                            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                          </span>
+                        </div>
+                        <p className="mt-2 text-xl font-bold text-primary tabular-nums">
+                          {item.value}
+                        </p>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </CardContent>
+            </Card>
 
-        <Card>
-          <CardContent className="flex items-start justify-between gap-4 p-5">
-            <div className="space-y-1">
-              <div className="inline-flex items-center gap-2 text-sm font-semibold text-primary">
-                <CalendarClock className="h-4 w-4 text-accent" aria-hidden="true" />
-                <span>Incoming Appointments</span>
-              </div>
-              <p className="text-xs leading-relaxed text-secondary">
-                Respond to viewing requests submitted by prospective buyers and
-                tenants.
-              </p>
-            </div>
-            <Link to="/dashboard/appointments/incoming" className="shrink-0">
-              <Button variant="outline" size="sm">
-                Open
-              </Button>
-            </Link>
-          </CardContent>
-        </Card>
-      </div>
+            {/* Incoming Appointments */}
+            <Card>
+              <CardHeader className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
+                <div>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <CalendarClock
+                      className="h-4 w-4 text-accent"
+                      aria-hidden="true"
+                    />
+                    <span>Incoming Appointments</span>
+                  </CardTitle>
+                  <CardDescription>
+                    Viewing requests received for properties you own.
+                  </CardDescription>
+                </div>
+                <Link
+                  to="/dashboard/appointments/incoming"
+                  className="inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-accent hover:text-accent-hover hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
+                >
+                  <span>Manage Incoming</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  {buildAppointmentStatItems(
+                    appointmentStats.incoming,
+                    "/dashboard/appointments/incoming"
+                  ).map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <Link
+                        key={item.label}
+                        to={item.to}
+                        className="rounded-lg border border-border bg-background/60 p-3.5 transition-colors hover:border-accent/40 hover:bg-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-secondary">
+                            {item.label}
+                          </span>
+                          <span
+                            className={`flex h-6 w-6 items-center justify-center rounded-md ${item.accentClass}`}
+                          >
+                            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                          </span>
+                        </div>
+                        <p className="mt-2 text-xl font-bold text-primary tabular-nums">
+                          {item.value}
+                        </p>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        ) : null}
+      </section>
     </div>
   );
 };

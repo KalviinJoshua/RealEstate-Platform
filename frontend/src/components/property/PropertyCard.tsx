@@ -64,12 +64,12 @@ export const PropertyCard = ({ property, className }: PropertyCardProps) => {
             loading="lazy"
             decoding="async"
             onError={() => setFailedUrl(safeImageUrl)}
-            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
           />
         ) : (
           <div
             aria-label={`${propertyTypeLabel} image unavailable`}
-            className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-slate-100 via-slate-50 to-blue-50/70 px-4 text-center"
+            className="flex h-full w-full flex-col items-center justify-center gap-2 bg-slate-100 px-4 text-center"
           >
             <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-border bg-surface text-secondary shadow-2xs">
               <Building2 className="h-5 w-5" aria-hidden="true" />

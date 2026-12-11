@@ -111,7 +111,7 @@ export const PropertySpecifications = ({
                   <dt className="text-xs font-medium text-secondary">
                     {item.label}
                   </dt>
-                  <dd className="mt-0.5 truncate text-sm font-semibold text-primary">
+                  <dd className="mt-0.5 text-sm font-semibold text-primary break-words">
                     {item.value}
                   </dd>
                 </div>

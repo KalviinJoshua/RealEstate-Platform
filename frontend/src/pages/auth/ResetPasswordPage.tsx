@@ -16,6 +16,7 @@ import {
   CardFooter,
 } from "../../components/common/index.ts";
 import { useAuth } from "../../hooks/useAuth.ts";
+import { useDocumentTitle } from "../../hooks/useDocumentTitle.ts";
 import { authService } from "../../services/authService.ts";
 import {
   isValidResetToken,
@@ -30,6 +31,7 @@ interface ResetFieldErrors {
 }
 
 export const ResetPasswordPage = () => {
+  useDocumentTitle("Reset Password | RealEstate Platform");
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { logout } = useAuth();

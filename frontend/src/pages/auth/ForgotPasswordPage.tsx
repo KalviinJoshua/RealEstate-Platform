@@ -14,6 +14,7 @@ import {
   Input,
 } from "../../components/common/index.ts";
 import { authService } from "../../services/authService.ts";
+import { useDocumentTitle } from "../../hooks/useDocumentTitle.ts";
 import {
   normalizeEmail,
   parseAuthApiError,
@@ -24,6 +25,7 @@ const GENERIC_SUCCESS_MESSAGE =
   "If an account exists for this email address, password reset instructions will be sent.";
 
 export const ForgotPasswordPage = () => {
+  useDocumentTitle("Forgot Password | RealEstate Platform");
   const [email, setEmail] = useState("");
   const [emailError, setEmailError] = useState<string | undefined>();
   const [formError, setFormError] = useState("");

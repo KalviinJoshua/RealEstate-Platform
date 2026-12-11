@@ -28,8 +28,12 @@ export const ErrorState = ({
       <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-red-100 text-error">
         <AlertTriangle className="h-6 w-6" aria-hidden="true" />
       </div>
-      <h3 className="text-base font-semibold text-primary">{title}</h3>
-      <p className="mt-1.5 max-w-md text-sm text-secondary">{message}</p>
+      <h3 className="text-base font-semibold text-primary break-words">
+        {title}
+      </h3>
+      <p className="mt-1.5 max-w-md text-sm text-secondary break-words">
+        {message}
+      </p>
       {onRetry && (
         <Button
           variant="outline"

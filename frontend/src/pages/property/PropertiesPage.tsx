@@ -24,6 +24,7 @@ import {
   PropertyCard,
   PropertyFilterPanel,
 } from "../../components/property/index.ts";
+import { useDocumentTitle } from "../../hooks/useDocumentTitle.ts";
 import { isRequestCanceled } from "../../services/api.ts";
 import { propertyService } from "../../services/propertyService.ts";
 import type { Pagination as PaginationMeta } from "../../types/api.ts";
@@ -89,16 +90,11 @@ export const PropertiesPage = () => {
 
   const propertiesRequestIdRef = useRef(0);
   const resultsTopRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const searchInputId = useId();
   const sortSelectId = useId();
 
-  useEffect(() => {
-    const previousTitle = document.title;
-    document.title = "Browse Properties | RealEstate Platform";
-    return () => {
-      document.title = previousTitle;
-    };
-  }, []);
+  useDocumentTitle("Browse Properties | RealEstate Platform");
 
   // Keep draft inputs synchronized with URL changes (e.g., Back/Forward navigation or chip removal).
   useEffect(() => {
@@ -369,7 +365,7 @@ export const PropertiesPage = () => {
                   onClick={() => handleQuickListingType("")}
                   aria-pressed={!appliedFilters.listingType}
                   className={cn(
-                    "rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                    "rounded-md px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                     !appliedFilters.listingType
                       ? "bg-primary text-white shadow-2xs"
                       : "text-secondary hover:text-primary"
@@ -384,7 +380,7 @@ export const PropertiesPage = () => {
                     onClick={() => handleQuickListingType(type)}
                     aria-pressed={appliedFilters.listingType === type}
                     className={cn(
-                      "rounded-md px-3.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                      "rounded-md px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                       appliedFilters.listingType === type
                         ? "bg-primary text-white shadow-2xs"
                         : "text-secondary hover:text-primary"
@@ -410,20 +406,51 @@ export const PropertiesPage = () => {
                   aria-hidden="true"
                 />
                 <input
+                  ref={searchInputRef}
                   id={searchInputId}
-                  type="search"
+                  type="text"
+                  inputMode="search"
                   maxLength={MAX_SEARCH_LENGTH}
                   value={draft.search}
                   onChange={(event) =>
                     handleDraftChange({ search: event.target.value })
                   }
                   placeholder="Search by keyword, neighborhood, city, or ZIP..."
-                  className="block h-11 w-full rounded-lg border border-border bg-surface pl-10 pr-4 text-sm text-primary placeholder:text-secondary transition-colors focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+                  className={cn(
+                    "block h-11 w-full rounded-lg border border-border bg-surface pl-10 text-sm text-primary placeholder:text-secondary transition-colors focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20",
+                    draft.search ? "pr-10" : "pr-4"
+                  )}
                 />
+                {draft.search && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleDraftChange({ search: "" });
+                      commitFilters(
+                        {
+                          ...appliedFilters,
+                          search: undefined,
+                          page: DEFAULT_PROPERTY_PAGE,
+                        },
+                        true
+                      );
+                      searchInputRef.current?.focus();
+                    }}
+                    aria-label="Clear search query"
+                    className="absolute top-1/2 right-1.5 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-secondary transition-colors hover:bg-slate-100 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                )}
               </div>
 
               <div className="flex items-center gap-2.5">
-                <Button type="submit" variant="primary" size="lg" className="h-11">
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="lg"
+                  className="h-11 flex-1 sm:flex-initial"
+                >
                   Search
                 </Button>
 
@@ -431,11 +458,12 @@ export const PropertiesPage = () => {
                   type="button"
                   variant="outline"
                   size="lg"
+                  aria-expanded={isMobileFilterOpen}
                   onClick={() => setIsMobileFilterOpen(true)}
                   leftIcon={
                     <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
                   }
-                  className="h-11 lg:hidden"
+                  className="h-11 flex-1 sm:flex-initial lg:hidden"
                 >
                   <span>Filters</span>
                   {activeChips.length > 0 && (
@@ -455,9 +483,9 @@ export const PropertiesPage = () => {
           {/* Desktop Sidebar */}
           <aside
             aria-label="Property filters"
-            className="hidden w-80 shrink-0 lg:block"
+            className="hidden w-80 shrink-0 lg:sticky lg:top-24 lg:block"
           >
-            <Card>
+            <Card className="lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto">
               <CardContent className="p-5">
                 <div className="mb-4 flex items-center justify-between border-b border-border pb-3">
                   <h2 className="text-base font-semibold text-primary">
@@ -485,6 +513,7 @@ export const PropertiesPage = () => {
 
           {/* Main Results Area */}
           <div ref={resultsTopRef} className="min-w-0 flex-1 space-y-5">
+            <h2 className="sr-only">Property results</h2>
             {metadataFailed && (
               <Alert variant="warning">
                 Filter suggestions are temporarily unavailable. You can still
@@ -506,7 +535,7 @@ export const PropertiesPage = () => {
                 )}
               </p>
 
-              <div className="flex items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <label
                   htmlFor={sortSelectId}
                   className="shrink-0 text-xs font-semibold text-secondary uppercase"
@@ -519,7 +548,7 @@ export const PropertiesPage = () => {
                   onChange={(event) =>
                     handleSortChange(event.target.value as PropertySortOption)
                   }
-                  className="h-9 rounded-lg border border-border bg-surface px-3 text-sm text-primary transition-colors focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+                  className="h-9 w-full rounded-lg border border-border bg-surface px-3 text-sm text-primary transition-colors focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 sm:w-auto"
                 >
                   {sortOptions.map((option) => (
                     <option key={option.value} value={option.value}>
@@ -542,17 +571,17 @@ export const PropertiesPage = () => {
                     type="button"
                     onClick={() => handleRemoveChip(chip)}
                     aria-label={`Remove filter: ${chip.label}`}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-medium text-primary transition-colors hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-left text-xs font-medium text-primary transition-colors hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
-                    <span>{chip.label}</span>
-                    <X className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                    <span className="break-words">{chip.label}</span>
+                    <X className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
                   </button>
                 ))}
 
                 <button
                   type="button"
                   onClick={handleResetFilters}
-                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-secondary transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-semibold text-secondary transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <RotateCcw className="h-3 w-3" aria-hidden="true" />
                   <span>Clear all filters</span>

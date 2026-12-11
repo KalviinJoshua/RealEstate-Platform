@@ -16,10 +16,10 @@ export interface BadgeProps {
 
 const VARIANT_CLASSES: Record<BadgeVariant, string> = {
   neutral: "bg-slate-100 text-slate-700 border-slate-200",
-  primary: "bg-blue-50 text-accent border-blue-200",
-  success: "bg-green-50 text-success border-green-200",
-  warning: "bg-amber-50 text-warning border-amber-200",
-  error: "bg-red-50 text-error border-red-200",
+  primary: "bg-blue-50 text-blue-700 border-blue-200",
+  success: "bg-green-50 text-green-700 border-green-200",
+  warning: "bg-amber-50 text-amber-800 border-amber-200",
+  error: "bg-red-50 text-red-700 border-red-200",
 };
 
 export const Badge = ({

@@ -23,6 +23,7 @@ import {
   ErrorState,
 } from "../../components/common/index.ts";
 import { PropertyCard } from "../../components/property/index.ts";
+import { useDocumentTitle } from "../../hooks/useDocumentTitle.ts";
 import { isRequestCanceled } from "../../services/api.ts";
 import { propertyService } from "../../services/propertyService.ts";
 import {
@@ -122,13 +123,7 @@ export const HomePage = () => {
   const locationInputId = useId();
   const propertyTypeSelectId = useId();
 
-  useEffect(() => {
-    const previousTitle = document.title;
-    document.title = "RealEstate Platform | Find Your Perfect Home";
-    return () => {
-      document.title = previousTitle;
-    };
-  }, []);
+  useDocumentTitle("RealEstate Platform | Find Your Perfect Home");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -192,33 +187,19 @@ export const HomePage = () => {
   return (
     <div className="overflow-x-hidden">
       {/* Hero Section */}
-      <section className="relative border-b border-border bg-primary text-white">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-20"
-          style={{
-            backgroundImage:
-              "linear-gradient(to right, rgba(255,255,255,0.12) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.12) 1px, transparent 1px)",
-            backgroundSize: "48px 48px",
-          }}
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-slate-950/35 to-transparent"
-        />
-
-        <Container className="relative py-16 sm:py-20 lg:py-24">
-          <div className="mx-auto max-w-4xl text-center">
+      <section className="border-b border-border bg-primary text-white">
+        <Container className="py-14 sm:py-16 lg:py-20">
+          <div className="mx-auto max-w-3xl text-center">
             <p className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3.5 py-1 text-xs font-semibold tracking-wide text-blue-100 uppercase">
               <Building2 className="h-3.5 w-3.5 text-blue-300" aria-hidden="true" />
               <span>Residential &amp; Commercial Marketplace</span>
             </p>
 
-            <h1 className="mt-5 text-3xl font-bold tracking-tight text-white sm:text-5xl">
+            <h1 className="mt-4 text-3xl font-bold tracking-tight text-white sm:text-4xl lg:text-[2.75rem]">
               Find your perfect home.
             </h1>
 
-            <p className="mx-auto mt-4 max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg">
+            <p className="mx-auto mt-3.5 max-w-2xl text-base leading-relaxed text-slate-300 sm:text-lg">
               Search available apartments, houses, villas, land, and commercial
               spaces across cities with transparent pricing and direct viewing
               scheduling.
@@ -228,7 +209,7 @@ export const HomePage = () => {
           <form
             onSubmit={handleHeroSearch}
             aria-label="Property search"
-            className="mx-auto mt-10 max-w-4xl rounded-2xl border border-border bg-surface p-4 text-primary shadow-xl sm:p-5"
+            className="mx-auto mt-8 max-w-4xl rounded-2xl border border-border bg-surface p-4 text-primary shadow-lg sm:mt-10 sm:p-5"
           >
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-3.5">
               <div
@@ -249,7 +230,7 @@ export const HomePage = () => {
                     onClick={() => setListingType(option.value)}
                     aria-pressed={listingType === option.value}
                     className={cn(
-                      "rounded-md px-4 py-1.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                      "rounded-md px-4 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
                       listingType === option.value
                         ? "bg-primary text-white shadow-2xs"
                         : "text-secondary hover:text-primary"
@@ -262,7 +243,7 @@ export const HomePage = () => {
 
               <Link
                 to="/properties"
-                className="text-xs font-semibold text-accent transition-colors hover:text-accent-hover hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded"
+                className="rounded px-1 py-1 text-xs font-semibold text-accent transition-colors hover:text-accent-hover hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 Open advanced filters
               </Link>
@@ -496,9 +477,9 @@ export const HomePage = () => {
       {/* Property Owner CTA */}
       <section className="border-t border-border bg-background py-14 sm:py-16">
         <Container>
-          <div className="flex flex-col justify-between gap-6 rounded-2xl border border-slate-800 bg-primary p-8 text-white shadow-sm sm:p-10 lg:flex-row lg:items-center">
+          <div className="flex flex-col justify-between gap-6 rounded-2xl border border-slate-800 bg-primary p-6 text-white shadow-sm sm:p-10 lg:flex-row lg:items-center">
             <div className="max-w-2xl space-y-2">
-              <h2 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+              <h2 className="text-2xl font-bold tracking-tight text-white">
                 Have a property to sell or rent?
               </h2>
               <p className="text-sm leading-relaxed text-slate-300 sm:text-base">
@@ -508,6 +489,15 @@ export const HomePage = () => {
             </div>
 
             <div className="flex shrink-0 flex-wrap gap-3">
+              <Link to="/about">
+                <Button
+                  variant="outline"
+                  size="lg"
+                  className="border-white/25 bg-white/10 text-white hover:bg-white/20 hover:text-white"
+                >
+                  How It Works
+                </Button>
+              </Link>
               <Link to="/dashboard/properties/new">
                 <Button
                   variant="secondary"

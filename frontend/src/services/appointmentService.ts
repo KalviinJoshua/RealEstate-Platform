@@ -41,6 +41,10 @@ const buildAppointmentQueryParams = (
   return params;
 };
 
+export interface AppointmentRequestOptions {
+  signal?: AbortSignal;
+}
+
 export const appointmentService = {
   async createAppointment(
     payload: CreateAppointmentPayload
@@ -53,41 +57,54 @@ export const appointmentService = {
   },
 
   async getMyAppointments(
-    filters?: MyAppointmentsFilters
+    filters?: MyAppointmentsFilters,
+    options?: AppointmentRequestOptions
   ): Promise<AppointmentListResponse> {
     const response = await api.get<AppointmentListResponse>(
       "/appointments/my-appointments",
       {
         params: buildAppointmentQueryParams(filters),
+        signal: options?.signal,
       }
     );
     return response.data;
   },
 
   async getIncomingAppointments(
-    filters?: IncomingAppointmentsFilters
+    filters?: IncomingAppointmentsFilters,
+    options?: AppointmentRequestOptions
   ): Promise<AppointmentListResponse> {
     const response = await api.get<AppointmentListResponse>(
       "/appointments/incoming",
       {
         params: buildAppointmentQueryParams(filters),
+        signal: options?.signal,
       }
     );
     return response.data;
   },
 
-  async getDashboardStats(): Promise<AppointmentDashboardResponse> {
+  async getDashboardStats(
+    options?: AppointmentRequestOptions
+  ): Promise<AppointmentDashboardResponse> {
     const response = await api.get<AppointmentDashboardResponse>(
-      "/appointments/dashboard"
+      "/appointments/dashboard",
+      {
+        signal: options?.signal,
+      }
     );
     return response.data;
   },
 
   async getAppointmentById(
-    appointmentId: string
+    appointmentId: string,
+    options?: AppointmentRequestOptions
   ): Promise<AppointmentDetailResponse> {
     const response = await api.get<AppointmentDetailResponse>(
-      `/appointments/${encodeURIComponent(appointmentId)}`
+      `/appointments/${encodeURIComponent(appointmentId)}`,
+      {
+        signal: options?.signal,
+      }
     );
     return response.data;
   },

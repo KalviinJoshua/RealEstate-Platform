@@ -15,6 +15,7 @@ import {
   Input,
 } from "../../components/common/index.ts";
 import { useAuth } from "../../hooks/useAuth.ts";
+import { useDocumentTitle } from "../../hooks/useDocumentTitle.ts";
 import {
   normalizeEmail,
   parseAuthApiError,
@@ -37,6 +38,7 @@ interface LoginFieldErrors {
 }
 
 export const LoginPage = () => {
+  useDocumentTitle("Sign In | RealEstate Platform");
   const { login } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();

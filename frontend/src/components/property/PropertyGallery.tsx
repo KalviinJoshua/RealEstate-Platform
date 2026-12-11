@@ -1,4 +1,4 @@
-import { useCallback, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useState, type KeyboardEvent } from "react";
 import {
   Building2,
   ChevronLeft,
@@ -82,6 +82,27 @@ export const PropertyGallery = ({
     );
   }, [boundedImages.length]);
 
+  useEffect(() => {
+    if (!isViewerOpen || !hasMultipleImages) {
+      return;
+    }
+
+    const handleModalArrowKeys = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        handlePrevious();
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        handleNext();
+      }
+    };
+
+    document.addEventListener("keydown", handleModalArrowKeys);
+    return () => {
+      document.removeEventListener("keydown", handleModalArrowKeys);
+    };
+  }, [isViewerOpen, hasMultipleImages, handlePrevious, handleNext]);
+
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (!hasMultipleImages) {
       return;
@@ -102,7 +123,7 @@ export const PropertyGallery = ({
   const renderFallback = (compact = false) => (
     <div
       className={cn(
-        "flex h-full w-full flex-col items-center justify-center gap-2.5 bg-gradient-to-br from-slate-100 via-slate-50 to-blue-50/70 px-6 text-center",
+        "flex h-full w-full flex-col items-center justify-center gap-2.5 bg-slate-100 px-6 text-center",
         compact && "gap-1 px-2"
       )}
     >

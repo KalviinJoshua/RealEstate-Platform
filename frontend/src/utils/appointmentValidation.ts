@@ -4,6 +4,8 @@ import { PHONE_REGEX, validateEmail } from "./authValidation.ts";
 export const MIN_VISITOR_NAME_LENGTH = 2;
 export const MAX_VISITOR_NAME_LENGTH = 100;
 export const MAX_APPOINTMENT_MESSAGE_LENGTH = 1000;
+export const MIN_CANCELLATION_REASON_LENGTH = 1;
+export const MAX_CANCELLATION_REASON_LENGTH = 500;
 export const MAX_BOOKING_ADVANCE_DAYS = 90;
 const MAX_BOOKING_ADVANCE_MS = MAX_BOOKING_ADVANCE_DAYS * 24 * 60 * 60 * 1000;
 
@@ -14,6 +16,10 @@ const padTwoDigits = (value: number): string => String(value).padStart(2, "0");
 
 export const formatLocalDateInputValue = (date: Date): string => {
   return `${date.getFullYear()}-${padTwoDigits(date.getMonth() + 1)}-${padTwoDigits(date.getDate())}`;
+};
+
+export const formatLocalTimeInputValue = (date: Date): string => {
+  return `${padTwoDigits(date.getHours())}:${padTwoDigits(date.getMinutes())}`;
 };
 
 export const getBookingDateBounds = (
@@ -104,6 +110,42 @@ export const validateAppointmentMessage = (
     return `Message must not exceed ${MAX_APPOINTMENT_MESSAGE_LENGTH} characters.`;
   }
   return undefined;
+};
+
+export const validateCancellationReason = (
+  reason: string
+): string | undefined => {
+  const trimmed = reason.trim();
+  if (trimmed.length < MIN_CANCELLATION_REASON_LENGTH) {
+    return "Please provide a reason for cancelling this appointment.";
+  }
+  if (trimmed.length > MAX_CANCELLATION_REASON_LENGTH) {
+    return `Cancellation reason must not exceed ${MAX_CANCELLATION_REASON_LENGTH} characters.`;
+  }
+  return undefined;
+};
+
+export const validateRescheduleDateTime = (
+  dateStr: string,
+  timeStr: string,
+  currentAppointmentDateIso: string
+): AppointmentDateTimeValidationResult => {
+  const baseResult = parseAndValidateAppointmentDateTime(dateStr, timeStr);
+  if (!baseResult.valid) {
+    return baseResult;
+  }
+
+  const currentMs = new Date(currentAppointmentDateIso).getTime();
+  const nextMs = baseResult.localDate.getTime();
+  if (Number.isFinite(currentMs) && nextMs === currentMs) {
+    return {
+      valid: false,
+      timeError:
+        "Please choose a new date or time that differs from the current appointment.",
+    };
+  }
+
+  return baseResult;
 };
 
 export type AppointmentDateTimeValidationResult =
@@ -336,4 +378,186 @@ export const parseAppointmentApiError = (
     isOwnershipConflict: false,
     isPropertyUnavailable: false,
   };
+};
+
+export interface ParsedAppointmentMutationError {
+  message: string;
+  status: number;
+  isTimeout: boolean;
+  isNetworkError: boolean;
+  isUnauthorized: boolean;
+  isForbidden: boolean;
+  isNotFound: boolean;
+  isConflict: boolean;
+}
+
+export const parseAppointmentMutationError = (
+  error: unknown,
+  options: { fallback: string; timeoutMessage?: string }
+): ParsedAppointmentMutationError => {
+  const normalized = normalizeApiError(error);
+
+  if (normalized.isTimeout) {
+    return {
+      message:
+        options.timeoutMessage ??
+        "The request timed out, so whether your update was saved is uncertain. Refreshing the latest appointment status before retrying.",
+      status: normalized.status,
+      isTimeout: true,
+      isNetworkError: false,
+      isUnauthorized: false,
+      isForbidden: false,
+      isNotFound: false,
+      isConflict: false,
+    };
+  }
+
+  if (normalized.isNetworkError) {
+    return {
+      message:
+        "Unable to reach the server, so the update status is uncertain. Please check your connection and refresh the appointment state before retrying.",
+      status: normalized.status,
+      isTimeout: false,
+      isNetworkError: true,
+      isUnauthorized: false,
+      isForbidden: false,
+      isNotFound: false,
+      isConflict: false,
+    };
+  }
+
+  if (normalized.status === 401) {
+    return {
+      message: "Your sign-in session has expired. Please sign in again.",
+      status: 401,
+      isTimeout: false,
+      isNetworkError: false,
+      isUnauthorized: true,
+      isForbidden: false,
+      isNotFound: false,
+      isConflict: false,
+    };
+  }
+
+  if (normalized.status === 403) {
+    return {
+      message:
+        normalized.message ||
+        "You do not have permission to perform this action on this appointment.",
+      status: 403,
+      isTimeout: false,
+      isNetworkError: false,
+      isUnauthorized: false,
+      isForbidden: true,
+      isNotFound: false,
+      isConflict: false,
+    };
+  }
+
+  if (normalized.status === 404) {
+    return {
+      message:
+        normalized.message ||
+        "This appointment or its associated property could not be found.",
+      status: 404,
+      isTimeout: false,
+      isNetworkError: false,
+      isUnauthorized: false,
+      isForbidden: false,
+      isNotFound: true,
+      isConflict: false,
+    };
+  }
+
+  if (normalized.status === 409) {
+    return {
+      message:
+        normalized.message ||
+        "This appointment was updated concurrently or conflicts with another active booking. Refreshing the latest status.",
+      status: 409,
+      isTimeout: false,
+      isNetworkError: false,
+      isUnauthorized: false,
+      isForbidden: false,
+      isNotFound: false,
+      isConflict: true,
+    };
+  }
+
+  if (normalized.status === 429) {
+    return {
+      message:
+        normalized.message ||
+        "Too many appointment updates were submitted recently. Please wait a few minutes and try again.",
+      status: 429,
+      isTimeout: false,
+      isNetworkError: false,
+      isUnauthorized: false,
+      isForbidden: false,
+      isNotFound: false,
+      isConflict: false,
+    };
+  }
+
+  if (normalized.status >= 500) {
+    return {
+      message:
+        "Our servers encountered an error while updating the appointment. Please try again shortly.",
+      status: normalized.status,
+      isTimeout: false,
+      isNetworkError: false,
+      isUnauthorized: false,
+      isForbidden: false,
+      isNotFound: false,
+      isConflict: false,
+    };
+  }
+
+  return {
+    message: normalized.message || options.fallback,
+    status: normalized.status,
+    isTimeout: false,
+    isNetworkError: false,
+    isUnauthorized: false,
+    isForbidden: false,
+    isNotFound: false,
+    isConflict: false,
+  };
+};
+
+export const getSafeAppointmentApiErrorMessage = (
+  error: unknown,
+  fallback = "Unable to load appointments right now. Please try again."
+): string => {
+  const normalized = normalizeApiError(error);
+  if (normalized.isTimeout) {
+    return "The request timed out while loading appointments. Please try again.";
+  }
+  if (normalized.isNetworkError) {
+    return "Unable to reach the server. Please check your connection and try again.";
+  }
+  if (normalized.status === 401) {
+    return "Your sign-in session has expired. Please sign in again.";
+  }
+  if (normalized.status === 403) {
+    return (
+      normalized.message ||
+      "You do not have permission to view this appointment."
+    );
+  }
+  if (normalized.status === 404) {
+    return (
+      normalized.message || "The requested appointment could not be found."
+    );
+  }
+  if (normalized.status === 429) {
+    return (
+      normalized.message ||
+      "Too many requests were sent recently. Please wait a moment and try again."
+    );
+  }
+  if (normalized.status >= 500) {
+    return "Our servers encountered an issue loading appointments. Please try again shortly.";
+  }
+  return normalized.message || fallback;
 };

@@ -55,6 +55,7 @@ export const AppRouter = () => {
             path="appointments/incoming"
             element={<IncomingAppointmentsPage />}
           />
+          <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Route>
     </Routes>

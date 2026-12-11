@@ -16,6 +16,7 @@ import {
   Input,
 } from "../../components/common/index.ts";
 import { useAuth } from "../../hooks/useAuth.ts";
+import { useDocumentTitle } from "../../hooks/useDocumentTitle.ts";
 import {
   MAX_FULL_NAME_LENGTH,
   normalizeEmail,
@@ -40,6 +41,7 @@ interface RegisterFieldErrors {
 }
 
 export const RegisterPage = () => {
+  useDocumentTitle("Create Account | RealEstate Platform");
   const { register } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();

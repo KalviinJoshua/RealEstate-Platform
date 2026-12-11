@@ -17,6 +17,10 @@ export {
 } from "./Card.tsx";
 export { Container, type ContainerProps } from "./Container.tsx";
 export { EmptyState, type EmptyStateProps } from "./EmptyState.tsx";
+export {
+  ErrorBoundary,
+  type ErrorBoundaryProps,
+} from "./ErrorBoundary.tsx";
 export { ErrorState, type ErrorStateProps } from "./ErrorState.tsx";
 export { Input, type InputProps } from "./Input.tsx";
 export {

@@ -307,7 +307,7 @@ export const PropertyDetailPage = () => {
             </li>
             <li
               aria-current="page"
-              className="max-w-[240px] truncate text-primary sm:max-w-md"
+              className="min-w-0 max-w-full truncate text-primary sm:max-w-md"
             >
               {property.title}
             </li>
@@ -358,7 +358,7 @@ export const PropertyDetailPage = () => {
                     </p>
                   </div>
 
-                  <div className="shrink-0 sm:text-right">
+                  <div className="shrink-0 border-t border-border pt-3 sm:border-t-0 sm:pt-0 sm:text-right">
                     <p className="text-2xl font-bold tracking-tight text-primary sm:text-3xl">
                       {exactPrice}
                     </p>
@@ -371,9 +371,9 @@ export const PropertyDetailPage = () => {
                 </div>
 
                 {ownerName && (
-                  <div className="flex items-center gap-2 border-t border-border pt-3 text-sm text-secondary">
-                    <User className="h-4 w-4 text-accent" aria-hidden="true" />
-                    <span>
+                  <div className="flex items-start gap-2 border-t border-border pt-3 text-sm text-secondary">
+                    <User className="mt-0.5 h-4 w-4 shrink-0 text-accent" aria-hidden="true" />
+                    <span className="min-w-0 break-words">
                       Listed by{" "}
                       <strong className="font-semibold text-primary">
                         {ownerName}
