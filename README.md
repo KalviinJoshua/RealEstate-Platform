@@ -456,22 +456,16 @@ npm --prefix frontend run build
 
 ## Application Screenshots
 
-Screenshot image assets are not currently committed in the repository. Once captured, place them under `docs/screenshots/` and uncomment the table below:
-
-<!--
-| View | Preview |
+| Page | Screenshot |
 | :--- | :--- |
-| Homepage | ![Homepage](docs/screenshots/homepage.png) |
-| Property Listings | ![Property Listings](docs/screenshots/properties.png) |
+| Property Listings | ![Property Listings](docs/screenshots/property-listings.png) |
 | Property Details | ![Property Details](docs/screenshots/property-details.png) |
 | Login Page | ![Login Page](docs/screenshots/login.png) |
 | Owner Dashboard | ![Owner Dashboard](docs/screenshots/dashboard.png) |
-| Create Property Page | ![Create Property](docs/screenshots/create-property.png) |
-| My Properties Page | ![My Properties](docs/screenshots/my-properties.png) |
-| My Appointments Page | ![My Appointments](docs/screenshots/my-appointments.png) |
-| Incoming Appointments Page | ![Incoming Appointments](docs/screenshots/incoming-appointments.png) |
-| Mobile Responsive View | ![Mobile View](docs/screenshots/mobile-view.png) |
--->
+| Create Property Page | ![Create Property Page](docs/screenshots/create-property.png) |
+| My Properties Page | ![My Properties Page](docs/screenshots/my-properties.png) |
+| My Appointments Page | ![My Appointments Page](docs/screenshots/my-appointments.png) |
+| Incoming Appointments Page | ![Incoming Appointments Page](docs/screenshots/incoming-appointments.png) |
 
 ---
 
